@@ -9,6 +9,7 @@ struct PanelRoot: View {
     var body: some View {
         PanelShell()
             .frame(width: PanelMetrics.width)
+            .padding(.top, PanelMetrics.topMargin)
             .padding(.horizontal, PanelMetrics.margin)
             .padding(.bottom, PanelMetrics.margin)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -55,7 +56,7 @@ private struct PanelShell: View {
             }
             .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            .softTopScrollEdge()
             .frame(height: min(max(contentHeight, 60), PanelMetrics.maxHeight - 62))
             // The spotlight card (or the keyboard row) always comes fully into view.
             .task(id: model.spotlightID ?? model.keyboardRow) {
@@ -69,7 +70,12 @@ private struct PanelShell: View {
         .background {
             ZStack {
                 // Glass under a tint heavy enough that text stays readable over any wallpaper or window.
-                Color.clear.glassEffect(.regular, in: shape)
+                if #available(macOS 26, *) {
+                    Color.clear.glassEffect(.regular, in: shape)
+                } else {
+                    BehindWindowMaterial()
+                        .clipShape(shape)
+                }
                 shape.fill(Palette.shell.opacity(dark ? 0.78 : 0.84))
                 MoodGlow()
             }
@@ -106,13 +112,26 @@ private struct Toast: View {
 
     var body: some View {
         if let text = model.toast {
-            Label(text, systemImage: "checkmark")
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .glassEffect(.regular, in: .capsule)
-                .padding(.bottom, 14)
-                .transition(.opacity.combined(with: .offset(y: 8)))
+            toastSurface(
+                Label(text, systemImage: "checkmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+            )
+            .padding(.bottom, 14)
+            .transition(.opacity.combined(with: .offset(y: 8)))
+        }
+    }
+
+    @ViewBuilder
+    private func toastSurface<V: View>(_ content: V) -> some View {
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            content
+                .background(.regularMaterial, in: .capsule)
+                .overlay { Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
         }
     }
 }
@@ -126,42 +145,65 @@ private struct PanelHeader: View {
 
     var body: some View {
         @Bindable var model = model
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
+        headerRow
+            .overlay {
+                // Outside the morph: a field inside it takes focus while its frame is still moving, and its caret
+                // and prompt then stay where they began, a few points off.
                 if model.searchActive {
-                    // Only the glass morphs out of the search button; the field lies over it, below.
-                    Color.clear
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 34)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                        .glassEffectID("search", in: glass)
-                } else {
-                    Identity()
+                    SearchField(text: $model.searchText, focused: $searchFocused)
                         .transition(.opacity)
-                    Spacer(minLength: 0)
-                    RoundGlassButton(title: L10n.text("搜索"), symbol: "magnifyingglass") {
-                        withAnimation(Motion.spring) { model.searchActive = true }
-                    }
-                    .glassEffectID("search", in: glass)
-                    RoundGlassButton(title: L10n.text("设置"), symbol: "gearshape") {
-                        model.closePanel()
-                        model.showSettings(nil)
-                    }
-                    .glassEffectID("gear", in: glass)
                 }
             }
+            .frame(height: 44)
+            .onChange(of: model.searchActive, initial: true) { _, active in
+                if active, !model.debug.isCapture { DispatchQueue.main.async { searchFocused = true } }
+            }
+    }
+
+    @ViewBuilder private var headerRow: some View {
+        if #available(macOS 26, *) {
+            GlassEffectContainer(spacing: 8) {
+                headerItems
+            }
+        } else {
+            headerItems
         }
-        .overlay {
-            // Outside the morph: a field inside it takes focus while its frame is still moving, and its caret
-            // and prompt then stay where they began, a few points off.
+    }
+
+    private var headerItems: some View {
+        HStack(spacing: 8) {
             if model.searchActive {
-                SearchField(text: $model.searchText, focused: $searchFocused)
+                // Only the glass morphs out of the search button; the field lies over it, below.
+                searchBarBackdrop
+            } else {
+                Identity()
                     .transition(.opacity)
+                Spacer(minLength: 0)
+                RoundGlassButton(title: L10n.text("搜索"), symbol: "magnifyingglass") {
+                    withAnimation(Motion.spring) { model.searchActive = true }
+                }
+                .headerMorphID("search", in: glass)
+                RoundGlassButton(title: L10n.text("设置"), symbol: "gearshape") {
+                    model.closePanel()
+                    model.showSettings(nil)
+                }
+                .headerMorphID("gear", in: glass)
             }
         }
-        .frame(height: 44)
-        .onChange(of: model.searchActive, initial: true) { _, active in
-            if active, !model.debug.isCapture { DispatchQueue.main.async { searchFocused = true } }
+    }
+
+    @ViewBuilder private var searchBarBackdrop: some View {
+        let base = Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 34)
+        if #available(macOS 26, *) {
+            base
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffectID("search", in: glass)
+        } else {
+            base
+                .capsuleLayer(radius: 17)
+                .matchedGeometryEffect(id: "search", in: glass)
         }
     }
 }
@@ -170,18 +212,58 @@ struct RoundGlassButton: View {
     let title: String
     let symbol: String
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 32, height: 32)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
         .help(title)
         .accessibilityLabel(title)
+
+        if #available(macOS 26, *) {
+            button
+                .glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            button
+                .capsuleLayer(radius: 16, highlighted: hovering)
+                .onHover { hovering in withAnimation(Motion.hover) { self.hovering = hovering } }
+        }
+    }
+}
+
+/// Behind-window frosted backdrop for the borderless panel on macOS 15 (before Liquid Glass).
+private struct BehindWindowMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+private extension View {
+    @ViewBuilder func softTopScrollEdge() -> some View {
+        if #available(macOS 26, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder func headerMorphID(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(macOS 26, *) {
+            glassEffectID(id, in: namespace)
+        } else {
+            matchedGeometryEffect(id: id, in: namespace)
+        }
     }
 }
 

@@ -135,7 +135,7 @@ struct SettingsRoot: View {
             ToolbarItem(placement: .navigation) {
                 Color.clear.frame(width: 118, height: 1)
             }
-            .sharedBackgroundVisibility(.hidden)
+            .hideSharedBackgroundIfAvailable()
             ToolbarItemGroup(placement: .navigation) {
                 Button(L10n.text("后退"), systemImage: "chevron.left", action: navigation.goBack)
                     .disabled(navigation.back.isEmpty)
@@ -147,7 +147,7 @@ struct SettingsRoot: View {
                     .font(.system(size: 15, weight: .bold))
                     .padding(.leading, 4)
             }
-            .sharedBackgroundVisibility(.hidden)
+            .hideSharedBackgroundIfAvailable()
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
@@ -342,5 +342,16 @@ extension SettingsPane {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return true }
         return ([title] + keywords).contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+}
+
+private extension ToolbarContent {
+    @ToolbarContentBuilder
+    func hideSharedBackgroundIfAvailable() -> some ToolbarContent {
+        if #available(macOS 26, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
     }
 }

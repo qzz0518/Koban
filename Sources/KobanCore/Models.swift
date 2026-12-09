@@ -370,60 +370,61 @@ public enum PriceText {
         var intPart = scaledInt / div
         var fracPart = scaledInt % div
 
-        // Write reversed integer digits onto stack.
-        var intRev = InlineArray<24, UInt8>(repeating: 0)
-        var intLen = 0
-        if intPart == 0 {
-            intRev[0] = 0x30
-            intLen = 1
-        } else {
-            while intPart > 0 {
-                let q = intPart / 10
-                intRev[intLen] = UInt8(0x30 &+ (intPart &- q &* 10))
-                intLen += 1
-                intPart = q
-            }
-        }
-
-        let groupCount = profile.usesGrouping ? (intLen - 1) / 3 : 0
-        let totalCap = (signBytes?.count ?? 0)
-            + (prefixBytes?.count ?? 0)
-            + intLen + groupCount * profile.groupingBytes.count
-            + (fractionDigits > 0 ? profile.decimalBytes.count + fractionDigits : 0)
-            + (suffixBytes?.count ?? 0)
-
-        return String(unsafeUninitializedCapacity: totalCap) { buf in
-            var pos = 0
-            if let signBytes {
-                for b in signBytes { buf[pos] = b; pos += 1 }
-            }
-            if let prefixBytes {
-                for b in prefixBytes { buf[pos] = b; pos += 1 }
-            }
-            var idx = intLen - 1
-            while idx >= 0 {
-                buf[pos] = intRev[idx]
-                pos += 1
-                if profile.usesGrouping && idx > 0 && (idx % 3 == 0) {
-                    for b in profile.groupingBytes { buf[pos] = b; pos += 1 }
+        // Write reversed integer digits onto a stack buffer (no heap allocation, macOS 15+ compatible).
+        return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 24) { intRev in
+            var intLen = 0
+            if intPart == 0 {
+                intRev[0] = 0x30
+                intLen = 1
+            } else {
+                while intPart > 0 {
+                    let q = intPart / 10
+                    intRev[intLen] = UInt8(0x30 &+ (intPart &- q &* 10))
+                    intLen += 1
+                    intPart = q
                 }
-                idx -= 1
             }
-            if fractionDigits > 0 {
-                for b in profile.decimalBytes { buf[pos] = b; pos += 1 }
-                var fPos = pos + fractionDigits - 1
-                for _ in 0..<fractionDigits {
-                    let q = fracPart / 10
-                    buf[fPos] = UInt8(0x30 &+ (fracPart &- q &* 10))
-                    fPos -= 1
-                    fracPart = q
+
+            let groupCount = profile.usesGrouping ? (intLen - 1) / 3 : 0
+            let totalCap = (signBytes?.count ?? 0)
+                + (prefixBytes?.count ?? 0)
+                + intLen + groupCount * profile.groupingBytes.count
+                + (fractionDigits > 0 ? profile.decimalBytes.count + fractionDigits : 0)
+                + (suffixBytes?.count ?? 0)
+
+            return String(unsafeUninitializedCapacity: totalCap) { buf in
+                var pos = 0
+                if let signBytes {
+                    for b in signBytes { buf[pos] = b; pos += 1 }
                 }
-                pos += fractionDigits
+                if let prefixBytes {
+                    for b in prefixBytes { buf[pos] = b; pos += 1 }
+                }
+                var idx = intLen - 1
+                while idx >= 0 {
+                    buf[pos] = intRev[idx]
+                    pos += 1
+                    if profile.usesGrouping && idx > 0 && (idx % 3 == 0) {
+                        for b in profile.groupingBytes { buf[pos] = b; pos += 1 }
+                    }
+                    idx -= 1
+                }
+                if fractionDigits > 0 {
+                    for b in profile.decimalBytes { buf[pos] = b; pos += 1 }
+                    var fPos = pos + fractionDigits - 1
+                    for _ in 0..<fractionDigits {
+                        let q = fracPart / 10
+                        buf[fPos] = UInt8(0x30 &+ (fracPart &- q &* 10))
+                        fPos -= 1
+                        fracPart = q
+                    }
+                    pos += fractionDigits
+                }
+                if let suffixBytes {
+                    for b in suffixBytes { buf[pos] = b; pos += 1 }
+                }
+                return pos
             }
-            if let suffixBytes {
-                for b in suffixBytes { buf[pos] = b; pos += 1 }
-            }
-            return pos
         }
     }
 }

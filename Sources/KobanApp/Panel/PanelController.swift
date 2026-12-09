@@ -30,6 +30,8 @@ enum PanelMetrics {
     /// Wider than the shadow reaches (two radii and its offset), or the window edge cuts it into a visible box.
     static let margin: CGFloat = 60
     static let gap: CGFloat = 6
+    /// Room above the shell up to the menu bar's bottom edge so the top specular stroke and upward shadow aren't hard-clipped mid-gap.
+    static let topMargin: CGFloat = gap
     static let maxHeight: CGFloat = 660
 }
 
@@ -172,10 +174,10 @@ final class PanelController {
         let centerX = model.debug.panelX ?? bar?.midX ?? (screen.visibleFrame.maxX - 220)
         let minX = screen.visibleFrame.minX + 8, maxX = screen.visibleFrame.maxX - 8 - PanelMetrics.width
         let shellX = min(max(centerX - PanelMetrics.width / 2, minX), maxX)
-        let height = min(PanelMetrics.maxHeight, menuBarBottom - screen.visibleFrame.minY - 20) + PanelMetrics.margin
+        let height = min(PanelMetrics.maxHeight, menuBarBottom - screen.visibleFrame.minY - 20) + PanelMetrics.topMargin + PanelMetrics.margin
         let frame = NSRect(
             x: shellX - PanelMetrics.margin,
-            y: menuBarBottom - PanelMetrics.gap - height,
+            y: menuBarBottom - height,
             width: PanelMetrics.width + PanelMetrics.margin * 2,
             height: height)
         panel.setFrame(frame, display: false)

@@ -981,6 +981,31 @@ extension Quote {
     }
 }
 
+/// Runs `apply` with the initial value of `read()` on the next main-queue turn, then re-runs it
+/// whenever any tracked `@Observable` property read inside `read()` changes. Stops automatically
+/// once `read()` returns `nil` (for instance, after a weakly captured owner deallocates).
+@MainActor
+func observeChanges<T>(
+    _ read: @escaping @MainActor () -> T?,
+    apply: @escaping @MainActor (T) -> Void
+) {
+    func step() {
+        guard let value = withObservationTracking({
+            read()
+        }, onChange: {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { step() }
+            }
+        }) else {
+            return
+        }
+        apply(value)
+    }
+    DispatchQueue.main.async {
+        MainActor.assumeIsolated { step() }
+    }
+}
+
 /// The springs and timings, defined once.
 enum Motion {
     /// `-KobanSlowMotion 10` stretches every timing, so the real animations can be sampled frame by frame.

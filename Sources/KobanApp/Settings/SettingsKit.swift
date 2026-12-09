@@ -105,27 +105,44 @@ struct SteadySwitch: ToggleStyle {
             Button {
                 configuration.isOn.toggle()
             } label: {
-                Capsule()
-                    .fill(configuration.isOn ? AnyShapeStyle(Palette.gold) : AnyShapeStyle(.primary.opacity(0.16)))
-                    .frame(width: 38, height: 20)
-                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Capsule()
-                            .fill(.white)
-                            .frame(width: 24, height: 16)
-                            .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
-                            .padding(2)
-                    }
-                    .contentShape(.capsule)
+                EmptyView()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SwitchButtonStyle(isOn: configuration.isOn))
             // Like the system switch, it flips on the click that brings its window forward.
             .allowsWindowActivationEvents(true)
             .opacity(isEnabled ? 1 : 0.45)
-            .animation(Motion.spring, value: configuration.isOn)
-                // VoiceOver and Full Keyboard Access get the system switch this stands in for.
-                .accessibilityRepresentation {
-                    Toggle(isOn: configuration.$isOn) { configuration.label }
-                }
+            // VoiceOver and Full Keyboard Access get the system switch this stands in for.
+            .accessibilityRepresentation {
+                Toggle(isOn: configuration.$isOn) { configuration.label }
+            }
+        }
+    }
+
+    private struct SwitchButtonStyle: ButtonStyle {
+        let isOn: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            let pressed = configuration.isPressed
+            let thumbWidth: CGFloat = pressed ? 27 : 24
+            let thumbOffset: CGFloat = isOn ? (34 - thumbWidth) : 0
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(.primary.opacity(0.16))
+                Capsule()
+                    .fill(Palette.gold)
+                    .opacity(isOn ? 1 : 0)
+                Capsule()
+                    .fill(.white)
+                    .frame(width: thumbWidth, height: 16)
+                    .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
+                    .offset(x: thumbOffset)
+                    .padding(2)
+            }
+            .frame(width: 38, height: 20)
+            .contentShape(.capsule)
+            .animation(Motion.spring, value: isOn)
+            .animation(Motion.hover, value: pressed)
         }
     }
 }

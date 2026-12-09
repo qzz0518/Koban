@@ -126,8 +126,8 @@ final class AppModel {
     private(set) var otherAssets: [Asset] = []
     /// Cached menu bar assets in `preferences.menuBar` display order (O(1) read for `StatusItemContentView`).
     private(set) var menuBarAssets: [Asset] = []
-    @ObservationIgnored private var watchlistIDs: Set<String> = []
-    @ObservationIgnored private var pinnedIDs: Set<String> = []
+    private var watchlistIDs: Set<String> = []
+    private var pinnedIDs: Set<String> = []
 
     // MARK: Status item
 
@@ -195,8 +195,9 @@ final class AppModel {
             self.recomputeSummary()
             // Only track pinned day highs for coin flips while the panel is visible.
             if self.panelPresented && !changed.isEmpty {
+                let pinnedIDs = self.pinnedIDs
                 var flipped = false
-                for (id, quote) in changed where self.pinnedIDs.contains(id) {
+                for (id, quote) in changed where pinnedIDs.contains(id) {
                     let high = quote.high ?? quote.price
                     if let previous = self.dayHighs[id], high > previous, !flipped {
                         self.coinFlips += 1
@@ -207,45 +208,43 @@ final class AppModel {
             }
         }
 
-        Task { [weak self] in
-            guard let self else { return }
-            for await symbols in Observations({ self.preferences.trackedSymbols }) { market.track(symbols) }
+        observeChanges({ [weak self] in self?.preferences.trackedSymbols }) { [weak self] symbols in
+            self?.market.track(symbols)
         }
         // Pinned ids must always point into the watchlist; also keep O(1) caches in sync.
-        Task { [weak self] in
+        observeChanges({ [weak self] () -> ([Asset], [String])? in
+            guard let self else { return nil }
+            return (self.preferences.watchlist, self.preferences.menuBar)
+        }) { [weak self] _ in
             guard let self else { return }
-            for await _ in Observations({ (self.preferences.watchlist, self.preferences.menuBar) }) {
-                let ids = Set(self.preferences.watchlist.map(\.id))
-                if self.preferences.menuBar.contains(where: { !ids.contains($0) }) {
-                    self.preferences.menuBar.removeAll { !ids.contains($0) }
-                }
-                if let id = self.spotlightID, !ids.contains(id) { self.spotlightID = nil }
-                self.rebuildWatchlistCaches()
-                self.recomputeSummary()
+            let ids = Set(self.preferences.watchlist.map(\.id))
+            if self.preferences.menuBar.contains(where: { !ids.contains($0) }) {
+                self.preferences.menuBar.removeAll { !ids.contains($0) }
             }
+            if let id = self.spotlightID, !ids.contains(id) { self.spotlightID = nil }
+            self.rebuildWatchlistCaches()
+            self.recomputeSummary()
         }
-        Task { [weak self] in
-            guard let self else { return }
-            for await _ in Observations({ self.market.connection }) { self.recomputeSummary() }
+        observeChanges({ [weak self] in self?.market.connection }) { [weak self] _ in
+            self?.recomputeSummary()
         }
-        Task { [weak self] in
-            guard let self else { return }
-            for await seconds in Observations({ self.preferences.refreshSeconds }) { market.publishInterval = seconds }
+        observeChanges({ [weak self] in self?.preferences.refreshSeconds }) { [weak self] seconds in
+            self?.market.publishInterval = seconds
         }
-        Task { [weak self] in
+        observeChanges({ [weak self] in self?.preferences.appearance }) { [weak self] appearance in
             guard let self else { return }
-            for await appearance in Observations({ self.preferences.appearance }) {
-                // The menu bar item keeps following the menu bar; everything the app draws follows this.
-                NSApp.appearance = debug.appearance ?? appearance.nsAppearance
-            }
+            // The menu bar item keeps following the menu bar; everything the app draws follows this.
+            NSApp.appearance = self.debug.appearance ?? appearance.nsAppearance
         }
     }
 
     private func rebuildWatchlistCaches() {
         let watchlist = preferences.watchlist
         let menuBar = preferences.menuBar
-        watchlistIDs = Set(watchlist.map(\.id))
-        pinnedIDs = Set(menuBar)
+        let nextWatchlistIDs = Set(watchlist.map(\.id))
+        let nextPinnedIDs = Set(menuBar)
+        if watchlistIDs != nextWatchlistIDs { watchlistIDs = nextWatchlistIDs }
+        if pinnedIDs != nextPinnedIDs { pinnedIDs = nextPinnedIDs }
         var pinned: [Asset] = []
         var others: [Asset] = []
         pinned.reserveCapacity(menuBar.count)
@@ -254,7 +253,7 @@ final class AppModel {
         byID.reserveCapacity(watchlist.count)
         for asset in watchlist {
             byID[asset.id] = asset
-            if pinnedIDs.contains(asset.id) {
+            if nextPinnedIDs.contains(asset.id) {
                 pinned.append(asset)
             } else {
                 others.append(asset)

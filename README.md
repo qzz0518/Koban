@@ -5,7 +5,7 @@
   <p>原生、轻量的菜单栏行情工具，附多币种换算和自选走势图。</p>
   <p>简体中文 · <a href="README_EN.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple" alt="macOS 26+" />
+    <img src="https://img.shields.io/badge/macOS-15%2B-black?style=flat-square&logo=apple" alt="macOS 15+" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
     <a href="https://x.com/zerah_eth"><img src="https://img.shields.io/badge/follow-%40zerah__eth-111111?style=flat-square&logo=x&logoColor=white" alt="在 X 关注 @zerah_eth" /></a>
   </p>
@@ -54,7 +54,7 @@ Koban 换成 TradingView 的行情数据，TradingView 上能搜到的品种都�
 
 ### 系统要求
 
-- macOS 26 或更高版本
+- macOS 15 或更高版本
 
 ### Homebrew
 

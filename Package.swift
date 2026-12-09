@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Koban",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "Koban", targets: ["KobanApp"]),
         .library(name: "KobanCore", targets: ["KobanCore"]),

@@ -42,8 +42,11 @@ final class StatusItemController: NSObject {
         panel.onClose = { [weak self] in self?.item.button?.highlight(false) }
 
         // Retry the chosen layout whenever what decides the item's width, or the room for it, changes.
-        Task { [weak self, model] in
-            for await _ in Observations({ (model.preferences.layout, model.preferences.menuBar) }) { self?.checkRoom(retryWide: true) }
+        observeChanges({ [weak self, model] () -> (Preferences.MenuBarLayout, [String])? in
+            guard self != nil else { return nil }
+            return (model.preferences.layout, model.preferences.menuBar)
+        }) { [weak self] _ in
+            self?.checkRoom(retryWide: true)
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkRoom(retryWide: true) }
