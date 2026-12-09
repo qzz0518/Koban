@@ -6,6 +6,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Koban</title>
         <item>
+            <title>0.1.2</title>
+            <pubDate>Wed, 09 Dec 2026 16:58:37 +0900</pubDate>
+            <link>https://github.com/qzz0518/Koban</link>
+            <sparkle:fullReleaseNotesLink>https://qzz0518.github.io/Koban/updates.html</sparkle:fullReleaseNotesLink>
+            <sparkle:version>3</sparkle:version>
+            <sparkle:shortVersionString>0.1.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:releaseNotesLink sparkle:edSignature="8hxPTZ7qoeO0EW5e2FSRPqKVt7i1hvqpIReds4NAmtmIbMXi+y5NGGVecPPZo3Be7XoammbZGwSt43rjMFaXAw==" sparkle:length="3833">https://qzz0518.github.io/Koban/Koban-0.1.2.html</sparkle:releaseNotesLink>
+            <sparkle:releaseNotesLink xml:lang="zh" sparkle:edSignature="NOAmcaYukn1OydPhnUsvr7qDjTS6Uy0gPNxesBh3RT0GpvsdZDXCEl73cP3j/xZoFNnASsCLZ+QmaIN3ujalAw==" sparkle:length="3856">https://qzz0518.github.io/Koban/Koban-0.1.2.zh.html</sparkle:releaseNotesLink>
+            <enclosure url="https://github.com/qzz0518/Koban/releases/download/v0.1.2/Koban-0.1.2.dmg" length="4872306" type="application/octet-stream" sparkle:edSignature="lWj6KDVrnzOYH+Xb8g4A2scLOVgO9WDLsWGNhVeciOH2AvUrEYBu2gxbWPBHBxVgU4Ib2JiHuJc1xiUaI45ZCQ=="/>
+        </item>
+        <item>
             <title>0.1.1</title>
             <pubDate>Wed, 09 Dec 2026 13:15:38 +0900</pubDate>
             <link>https://github.com/qzz0518/Koban</link>
@@ -32,6 +44,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: HGppuq0onItGc2NiVvfW/lFYWt2LHf7Sdz4NGUOB4ih67DxfYQQzwq5xJlZ/L0O2YS8lsz89Weuuq9wh3lXHBw==
-length: 2991
+edSignature: 8e/zqA2qauSdrfN1P0dHdG/tG4Pfyya0dW+55w2vSjyOKCj6wcHTRcP4cQBHDbVSOxyQ06dBcGKFus5a4OCWDw==
+length: 4272
 -->
