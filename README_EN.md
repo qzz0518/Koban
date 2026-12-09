@@ -12,12 +12,11 @@
 </div>
 
 <p align="center">
-  <img src="Resources/Screenshots/menubar.png" width="720" alt="Several tickers side by side in the menu bar: price and change" />
+  <img src="Resources/Screenshots/popover.png" width="820" alt="Tickers in the menu bar and the panel below them: a multi-currency converter, a watchlist with sparklines, and an asset opened to its chart" />
 </p>
 
 <p align="center">
-  <img src="Resources/Screenshots/popover.png" width="720" alt="The popover: a multi-currency converter and a watchlist with sparklines" />
-  <img src="Resources/Screenshots/settings.png" width="720" alt="Settings: color scheme, up/down colors, panel layout and chart style" />
+  <img src="Resources/Screenshots/settings.png" width="820" alt="Settings: color scheme, up/down colors, panel layout and chart style" />
 </p>
 
 ## Background
@@ -60,8 +59,12 @@ Koban takes its market data from TradingView, so anything you can find on Tradin
 ### Homebrew
 
 ```bash
-brew install --cask qzz0518/tap/koban
+brew tap qzz0518/tap
+brew trust qzz0518/tap
+brew install --cask koban
 ```
+
+Recent Homebrew loads casks from a third-party tap only after you trust it. Older versions have no `brew trust` command; skip that line.
 
 Update later with `brew upgrade --cask koban`, or let the app offer the update itself through Sparkle.
 

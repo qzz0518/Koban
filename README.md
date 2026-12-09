@@ -12,12 +12,11 @@
 </div>
 
 <p align="center">
-  <img src="Resources/Screenshots/menubar.png" width="720" alt="菜单栏里并排显示的几个行情：价格和涨跌幅" />
+  <img src="Resources/Screenshots/popover.png" width="820" alt="菜单栏里的行情，和它下面的面板：多币种换算、带迷你走势的自选列表，以及展开后的走势图" />
 </p>
 
 <p align="center">
-  <img src="Resources/Screenshots/popover.png" width="720" alt="弹出面板：多币种换算，以及带迷你走势的自选列表" />
-  <img src="Resources/Screenshots/settings.png" width="720" alt="设置：颜色方案、涨跌颜色、面板布局和图表样式" />
+  <img src="Resources/Screenshots/settings.png" width="820" alt="设置：颜色方案、涨跌颜色、面板布局和图表样式" />
 </p>
 
 ## 背景
@@ -60,8 +59,12 @@ Koban 换成 TradingView 的行情数据，TradingView 上能搜到的品种都�
 ### Homebrew
 
 ```bash
-brew install --cask qzz0518/tap/koban
+brew tap qzz0518/tap
+brew trust qzz0518/tap
+brew install --cask koban
 ```
+
+新版 Homebrew 要先信任第三方 tap 才会加载其中的 cask；旧版没有 `brew trust` 这条命令，跳过即可。
 
 后续更新用 `brew upgrade --cask koban`，或者等 App 自己通过 Sparkle 提示。
 
