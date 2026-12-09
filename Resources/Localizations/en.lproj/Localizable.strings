@@ -1,0 +1,276 @@
+/* Source copy is Simplified Chinese and doubles as the key. */
+
+/* Menus */
+"关于 Koban" = "About Koban";
+"设置…" = "Settings…";
+"设置" = "Settings";
+"检查更新…" = "Check for updates…";
+"关闭窗口" = "Close window";
+"退出 Koban" = "Quit Koban";
+"编辑" = "Edit";
+"撤销" = "Undo";
+"重做" = "Redo";
+"剪切" = "Cut";
+"拷贝" = "Copy";
+"粘贴" = "Paste";
+"全选" = "Select all";
+
+/* Popover: search */
+"搜索" = "Search";
+"搜索股票、汇率、加密货币…" = "Search stocks, currencies, crypto…";
+"正在搜索…" = "Searching…";
+"搜索失败" = "Search failed";
+"没有找到“%@”" = "No results for “%@”";
+"试试代码（如 AAPL、USDJPY）或英文名称。" = "Try a symbol (like AAPL or USDJPY) or an English name.";
+"加入自选" = "Add to watchlist";
+"从自选移除" = "Remove from watchlist";
+"来自 TradingView" = "From TradingView";
+"显示全部" = "Show all";
+"收起" = "Show less";
+"没有连上 TradingView，请检查网络。" = "Can’t reach TradingView. Check your connection.";
+"TradingView 没有及时响应。" = "TradingView didn’t respond in time.";
+"TradingView 不认识这个代码。" = "TradingView doesn’t know this symbol.";
+
+/* Popover: converter */
+"金额" = "Amount";
+"更换货币，当前为 %@" = "Change currency, currently %@";
+"法定货币" = "Currencies";
+"加密货币" = "Crypto";
+"添加货币" = "Add currency";
+"实时" = "Live";
+"连接中…" = "Connecting…";
+"离线" = "Offline";
+
+/* Popover: watchlist */
+"自选" = "Watchlist";
+"还没有自选" = "Your watchlist is empty";
+"固定到状态栏" = "Pin to menu bar";
+"从状态栏取消固定" = "Unpin from menu bar";
+"已固定" = "Pinned";
+"置顶" = "Move to top";
+"在 TradingView 中打开" = "Open in TradingView";
+"拷贝价格" = "Copy price";
+"移除" = "Remove";
+
+/* Asset kinds */
+"股票" = "Stock";
+"外汇" = "Forex";
+"指数" = "Index";
+"期货" = "Futures";
+"基金" = "Fund";
+"商品" = "Commodity";
+"其他" = "Other";
+
+/* Chart */
+"1日" = "1D";
+"1周" = "1W";
+"1月" = "1M";
+"3月" = "3M";
+"1年" = "1Y";
+"全部" = "All";
+"时间范围" = "Time range";
+"已收盘" = "Closed";
+"盘前" = "Pre-market";
+"盘后" = "After hours";
+"延迟 %d 分钟" = "Delayed %d min";
+"%@ 走势图" = "%@ price chart";
+"正在载入图表" = "Loading chart";
+"图表载入失败" = "Couldn’t load the chart";
+"暂无图表数据" = "No chart data";
+"重试" = "Try again";
+"开盘" = "Open";
+"最高" = "High";
+"最低" = "Low";
+"昨收" = "Prev. close";
+
+/* Settings: tabs */
+"通用" = "General";
+"状态栏" = "Menu bar";
+"关于" = "About";
+
+/* Settings: general */
+"登录时启动" = "Open at login";
+"打开系统设置…" = "Open System Settings…";
+"需要在系统设置的“登录项”中允许 Koban。" = "Allow Koban in Login Items in System Settings.";
+"涨跌颜色" = "Price colors";
+"绿涨红跌" = "Green up, red down";
+"红涨绿跌" = "Red up, green down";
+"自动检查更新" = "Check for updates automatically";
+"这个版本没有配置更新源，正式版会自动检查更新。" = "This build has no update feed. Release builds check for updates on their own.";
+"行情来自 TradingView 的公开接口，部分交易所为延迟行情；Koban 与 TradingView 无关联。" = "Prices come from TradingView’s public feed; some exchanges are delayed. Koban isn’t affiliated with TradingView.";
+
+/* Settings: menu bar */
+"浅色状态栏预览" = "Light menu bar preview";
+"深色状态栏预览" = "Dark menu bar preview";
+"排列" = "Layout";
+"并排" = "Side by side";
+"轮播" = "Rotate";
+"状态栏空间不足，已临时改为轮播。" = "Not enough room in the menu bar, so it rotates for now.";
+"状态栏空间不足，已临时只显示图标。" = "Not enough room in the menu bar, so only the icon shows for now.";
+"轮播间隔" = "Rotate every";
+"%d 秒" = "%d s";
+"显示图标" = "Show logos";
+"显示名称" = "Show names";
+"固定在状态栏" = "Pinned to the menu bar";
+"取消固定" = "Unpin";
+"固定其他自选" = "Pin from watchlist";
+"拖动可调整顺序。" = "Drag to reorder.";
+
+/* Settings: watchlist */
+"添加" = "Add";
+"自选（%d）" = "Watchlist (%d)";
+"自选是空的。" = "The watchlist is empty.";
+"拖动可调整顺序，固定的项目会显示在状态栏。" = "Drag to reorder. Pinned items appear in the menu bar.";
+"导入 TradingView 导出的自选表（.txt）。" = "Import a watchlist exported from TradingView (.txt).";
+"无法读取这个文件。" = "Couldn’t read this file.";
+"已添加 %d 个，%d 个已存在，%d 个无法识别。" = "Added %d, %d already there, %d not recognized.";
+
+/* Settings: TradingView account */
+"可选功能。连接后可以从你的 TradingView 自选表里快速添加资产。" = "Optional. Connect to add assets straight from your TradingView watchlists.";
+"需要 TradingView 付费套餐；Koban 只读取自选表，不会修改你的账号。" = "Requires a paid TradingView plan. Koban only reads your watchlists and never changes your account.";
+"连接 TradingView…" = "Connect TradingView…";
+"请先在浏览器里登录 TradingView，再点连接；未登录时授权页会显示 403。" = "Sign in to TradingView in your browser before you connect. Signed out, the authorization page shows a 403 error.";
+"在浏览器中完成登录…" = "Finish signing in in your browser…";
+"取消" = "Cancel";
+"已连接" = "Connected";
+"上次同步 %@" = "Last synced %@";
+"还没有同步过" = "Not synced yet";
+"同步" = "Sync";
+"断开连接…" = "Disconnect…";
+"断开连接" = "Disconnect";
+"断开 TradingView？" = "Disconnect TradingView?";
+"已加入 Koban 的资产会保留。" = "Assets already in Koban stay where they are.";
+"TradingView 自选表" = "TradingView watchlists";
+"没有自选表。点“同步”读取。" = "No watchlists yet. Click Sync to read them.";
+"%d 个代码" = "%d symbols";
+"未载入" = "Not loaded";
+"载入" = "Load";
+"导入全部" = "Import all";
+"已添加 %d 个，%d 个已存在" = "Added %d, %d already there";
+"跟随" = "Follow";
+"每次同步时，自动加入这个列表里的新代码。" = "Each sync adds new symbols from this list automatically.";
+"TradingView 会限制每天的调用次数，所以 Koban 只在你点击同步时读取。" = "TradingView limits how many requests you can make each day, so Koban reads only when you click Sync.";
+"TradingView 登录已取消。" = "TradingView sign-in was canceled.";
+"等待 TradingView 登录超时，请重试。" = "TradingView sign-in timed out. Please try again.";
+"TradingView 拒绝了授权：%@" = "TradingView refused access: %@";
+"还没有登录 TradingView。" = "You’re not signed in to TradingView.";
+"TradingView 登录已失效，请重新登录。" = "Your TradingView sign-in has expired. Please sign in again.";
+"今天的 TradingView 调用次数已用完，请明天再试。" = "Today’s TradingView request limit is used up. Try again tomorrow.";
+"你的 TradingView 订阅不包含这项功能。" = "Your TradingView plan doesn’t include this feature.";
+"TradingView 返回了错误：%@" = "TradingView returned an error: %@";
+"无法读取 TradingView 的回复：%@" = "Couldn’t read TradingView’s reply: %@";
+
+/* Settings: about */
+"开发版本" = "Development build";
+"版本 %@（%@）" = "Version %@ (%@)";
+"在菜单栏里看股票、汇率、加密货币的实时价格。" = "Live prices for stocks, currencies and crypto in your menu bar.";
+"以 MIT 许可证开源。" = "Open source under the MIT License.";
+
+/* Redesign */
+"%d 分钟" = "%d min";
+"%d 涨" = "%d up";
+"%d 跌" = "%d down";
+"今日 %d 涨 %d 跌" = "Today %d up, %d down";
+"今日 %d 涨 %d 跌 · %@ 领涨" = "Today %d up, %d down · %@ leads";
+"Koban 已是最新版本" = "Koban is up to date";
+"Koban 设置" = "Koban Settings";
+"上次检查：%@" = "Last checked %@";
+"还没有检查过" = "Not checked yet";
+"这个版本没有配置更新源。" = "This build has no update feed.";
+"立即检查" = "Check Now";
+"个性" = "Personality";
+"启动" = "Startup";
+"需要你的允许" = "Needs your approval";
+"无法更改登录项" = "Couldn’t change the login item";
+"显示招财猫" = "Show the lucky cat";
+"面板顶部的招财猫会随行情变换表情；关闭后只显示状态点。" = "The cat at the top of the panel reacts to the market. Turn it off to show just the status dot.";
+"状态栏里的行情会一起关闭。" = "Prices in the menu bar close with it.";
+"退出" = "Quit";
+"行情" = "Market";
+"行情源" = "Market feed";
+"已连接 · %@" = "Connected · %@";
+"延迟" = "Delayed";
+"重新连接" = "Reconnect";
+"刷新" = "Refresh";
+"更快更灵敏，更慢更省电。" = "Faster feels livelier; slower saves power.";
+"刷新频率" = "Refresh rate";
+"行情推送到状态栏和面板的频率。" = "How often prices reach the menu bar and the panel.";
+"走势图刷新间隔" = "Chart refresh";
+"面板打开时，迷你走势图和图表最多多久重新读取一次。" = "While the panel is open, how often sparklines and charts reload at most.";
+"显示" = "Display";
+"显示盘前盘后与延迟标记" = "Show session and delay badges";
+"在图表上方标出 已收盘、盘前、盘后 和 延迟 N 分钟。" = "Marks closed, pre-market, after-hours and delayed quotes above the chart.";
+"双行" = "Two lines";
+"悬停时暂停" = "Pause on hover";
+"指针停在状态栏上时不切换。" = "Holds still while the pointer is over the menu bar item.";
+"显示元素" = "Show";
+"显示涨跌" = "Show change";
+"涨跌显示" = "Change as";
+"百分比" = "Percent";
+"涨跌额" = "Amount";
+"涨跌配色" = "Change colors";
+"彩色" = "Color";
+"单色" = "Mono";
+"单色时文字随状态栏的颜色，跳动时短暂闪一下涨跌色。" = "Mono follows the menu bar’s text color and flashes the trend color on each tick.";
+"还没有固定的项目" = "Nothing pinned yet";
+"状态栏会只显示招财猫图标。" = "The menu bar shows just the cat icon.";
+"面板" = "Panel";
+"布局" = "Layout";
+"换算托盘" = "Converter tray";
+"在自选上方显示货币换算。" = "Shows currency conversion above the watchlist.";
+"自选密度" = "Watchlist density";
+"舒适" = "Comfortable";
+"紧凑" = "Compact";
+"氛围微光" = "Ambient glow";
+"面板顶部随自选的涨跌泛起一层很淡的光。" = "A faint glow at the top of the panel follows how your watchlist is doing.";
+"走势图" = "Charts";
+"默认走势区间" = "Default range";
+"图表样式" = "Chart style";
+"面积线" = "Area";
+"蜡烛图" = "Candles";
+"外观" = "Appearance";
+"颜色方案" = "Color scheme";
+"自动" = "Auto";
+"浅色" = "Light";
+"深色" = "Dark";
+"颜色方案作用于面板、设置窗口和菜单；状态栏里的行情始终跟随菜单栏。" = "The color scheme applies to the panel, Settings and menus; menu bar prices always follow the menu bar.";
+"数字" = "Numbers";
+"价格精度" = "Price precision";
+"智能" = "Smart";
+"完整" = "Full";
+"智能：去掉没有意义的尾数，如 3,772.19。" = "Smart drops digits that carry nothing, like 3,772.19.";
+"完整：按交易所报价的精度显示，如 3,772.190。" = "Full shows the exchange’s own precision, like 3,772.190.";
+"从 TradingView 导入" = "Import from TradingView";
+"选择文件…" = "Choose File…";
+"换算" = "Converter";
+"托盘里的货币" = "Currencies in the tray";
+"最多 %d 种，拖动可调整顺序。" = "Up to %d. Drag to reorder.";
+"默认金额" = "Default amount";
+"启动时的金额" = "Amount at launch";
+"每次启动 Koban 时，换算从这个金额开始。" = "The converter starts from this amount each time Koban launches.";
+"连接 TradingView 账号" = "Connect a TradingView account";
+"搜索设置" = "Search settings";
+"后退" = "Back";
+"前进" = "Forward";
+"更新" = "Updates";
+"招财猫" = "Lucky cat";
+"连接" = "Connection";
+"固定" = "Pin";
+"密度" = "Density";
+"微光" = "Glow";
+"导入" = "Import";
+"货币" = "Currency";
+"账号" = "Account";
+"版本" = "Version";
+"许可证" = "License";
+"取消搜索" = "Cancel search";
+"试试代码（如 AAPL、USDJPY）或名称（如 茅台、toyota）。" = "Try a symbol (like AAPL or USDJPY) or a name (like Moutai or Toyota).";
+"点右上角的" = "Click";
+"搜索股票、汇率或加密货币。" = "to search stocks, currencies or crypto.";
+"点按以输入金额" = "Click to enter an amount";
+"已拷贝" = "Copied";
+"已拷贝行情卡片" = "Quote card copied";
+"已送入换算：%@" = "Sent to the converter: %@";
+"送入换算" = "Send to converter";
+"拷贝行情卡片" = "Copy quote card";
+"更多" = "More";

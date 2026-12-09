@@ -1,0 +1,699 @@
+import KobanCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: 通用
+
+struct GeneralPane: View {
+    @ObservedObject var updater: AppUpdater
+    @ObservedObject var loginItem: LoginItem
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsCard {
+                HStack(spacing: 12) {
+                    ZStack(alignment: .bottomTrailing) {
+                        MascotView(mood: .happy, blinks: false)
+                            .frame(width: 40, height: 40)
+                        Image(systemName: checked ? "checkmark.circle.fill" : updater.isConfigured ? "arrow.triangle.2.circlepath.circle.fill" : "hammer.circle.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white, checked ? Palette.emerald : Palette.flat)
+                            .background(Circle().fill(Palette.card).padding(-1.5))
+                            .offset(x: 3, y: 3)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(checked ? L10n.text("Koban 已是最新版本") : "Koban " + (version ?? L10n.text("开发版本")))
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Text([version.map { L10n.format("版本 %@（%@）", $0, build ?? "–") }, lastChecked].compactMap { $0 }.joined(separator: " · "))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    PillButton(title: L10n.text("立即检查"), action: updater.checkForUpdates)
+                        .disabled(!updater.isConfigured || !updater.canCheckForUpdates)
+                }
+                .padding(14)
+                ToggleRow(title: L10n.text("自动检查更新"), subtitle: updater.isConfigured ? nil : L10n.text("这个版本没有配置更新源，正式版会自动检查更新。"), isOn: $updater.automaticallyChecksForUpdates)
+                    .disabled(!updater.isConfigured)
+            }
+
+            SettingsSection(title: L10n.text("启动")) {
+                SettingsCard {
+                    ToggleRow(title: L10n.text("登录时启动"), isOn: Binding(get: { loginItem.isEnabled || loginItem.needsApproval }, set: loginItem.setEnabled))
+                    if loginItem.needsApproval {
+                        SettingRow(title: L10n.text("需要你的允许"), subtitle: L10n.text("需要在系统设置的“登录项”中允许 Koban。")) {
+                            PillButton(title: L10n.text("打开系统设置…"), action: LoginItem.openLoginItemsSettings)
+                        }
+                    }
+                    if let error = loginItem.lastError {
+                        SettingRow(title: L10n.text("无法更改登录项"), subtitle: error) { EmptyView() }
+                    }
+                }
+            }
+
+            SettingsSection(title: L10n.text("个性")) {
+                SettingsCard {
+                    ToggleRow(title: L10n.text("显示招财猫"), subtitle: L10n.text("面板顶部的招财猫会随行情变换表情；关闭后只显示状态点。"), isOn: $preferences.showsMascot)
+                }
+            }
+
+            SettingsCard {
+                SettingRow(title: L10n.text("退出 Koban"), subtitle: L10n.text("状态栏里的行情会一起关闭。")) {
+                    PillButton(title: L10n.text("退出")) { NSApp.terminate(nil) }
+                }
+            }
+        }
+    }
+
+    /// Sparkle only records a check that completed, and it would have offered any newer version.
+    private var checked: Bool { updater.isConfigured && updater.lastUpdateCheckDate != nil }
+    private var version: String? { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String }
+    private var build: String? { Bundle.main.infoDictionary?["CFBundleVersion"] as? String }
+
+    private var lastChecked: String {
+        guard updater.isConfigured else { return L10n.text("这个版本没有配置更新源。") }
+        guard let date = updater.lastUpdateCheckDate else { return L10n.text("还没有检查过") }
+        return L10n.format("上次检查：%@", date.formatted(.relative(presentation: .named)))
+    }
+}
+
+// MARK: 行情
+
+struct MarketPane: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        let summary = model.summary
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsCard {
+                SettingRow(title: L10n.text("行情源"), subtitle: "TradingView · " + (model.connection == .live ? L10n.format("已连接 · %@", summary.feedText) : summary.feedText)) {
+                    PillButton(title: L10n.text("重新连接")) { model.market.reconnect() }
+                }
+            }
+
+            SettingsSection(title: L10n.text("刷新"), subtitle: L10n.text("更快更灵敏，更慢更省电。")) {
+                SettingsCard {
+                    SettingRow(title: L10n.text("刷新频率"), subtitle: L10n.text("行情推送到状态栏和面板的频率。")) {
+                        CapsulePicker(options: Preferences.refreshChoices.map { ($0, $0 == 1 ? L10n.text("实时") : L10n.format("%d 秒", Int($0)), nil) }, selection: $preferences.refreshSeconds)
+                    }
+                    SettingRow(title: L10n.text("走势图刷新间隔"), subtitle: L10n.text("面板打开时，迷你走势图和图表最多多久重新读取一次。")) {
+                        CapsulePicker(options: Preferences.chartRefreshChoices.map { ($0, L10n.format("%d 分钟", Int($0)), nil) }, selection: $preferences.chartRefreshMinutes)
+                    }
+                }
+            }
+
+            SettingsSection(title: L10n.text("显示")) {
+                SettingsCard {
+                    ToggleRow(title: L10n.text("显示盘前盘后与延迟标记"), subtitle: L10n.text("在图表上方标出 已收盘、盘前、盘后 和 延迟 N 分钟。"), isOn: $preferences.showsSessionBadges)
+                }
+                Footnote(text: L10n.text("行情来自 TradingView 的公开接口，部分交易所为延迟行情；Koban 与 TradingView 无关联。"))
+            }
+        }
+    }
+}
+
+// MARK: 状态栏
+
+struct MenuBarPane: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        let pinned = preferences.menuBar.compactMap { id in preferences.watchlist.first { $0.id == id } }
+        let unpinned = preferences.watchlist.filter { !preferences.menuBar.contains($0.id) }
+        VStack(alignment: .leading, spacing: 24) {
+            WallpaperPreview(dark: model.menuBarIsDark)
+
+            SettingsSection(title: L10n.text("排列")) {
+                SettingsCard {
+                    TilePicker(options: [(.row, L10n.text("并排")), (.carousel, L10n.text("轮播")), (.twoLine, L10n.text("双行"))], selection: $preferences.layout) { layout in
+                        MenuBarThumbnail(layout: layout)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if model.menuBarCompaction > 0 {
+                        Text(L10n.text(model.menuBarCompaction == 1 ? "状态栏空间不足，已临时改为轮播。" : "状态栏空间不足，已临时只显示图标。"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if preferences.layout == .carousel {
+                        SettingRow(title: L10n.text("轮播间隔")) {
+                            HStack(spacing: 10) {
+                                Slider(value: $preferences.carouselSeconds, in: 3...15, step: 1,
+                                       label: { Text(L10n.text("轮播间隔")) },
+                                       minimumValueLabel: { EmptyView() },
+                                       maximumValueLabel: { EmptyView() },
+                                       tick: { $0.truncatingRemainder(dividingBy: 3) == 0 ? SliderTick($0) : nil })
+                                .frame(width: 180)
+                                .labelsHidden()
+                                Text(L10n.format("%d 秒", Int(preferences.carouselSeconds)))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 40, alignment: .trailing)
+                            }
+                        }
+                        ToggleRow(title: L10n.text("悬停时暂停"), subtitle: L10n.text("指针停在状态栏上时不切换。"), isOn: $preferences.carouselPausesOnHover)
+                    }
+                }
+            }
+
+            SettingsSection(title: L10n.text("显示元素")) {
+                SettingsCard {
+                    ToggleRow(title: L10n.text("显示图标"), isOn: $preferences.showsLogo)
+                    ToggleRow(title: L10n.text("显示名称"), isOn: $preferences.showsLabel)
+                    ToggleRow(title: L10n.text("显示涨跌"), isOn: $preferences.showsChange)
+                    SettingRow(title: L10n.text("涨跌显示")) {
+                        CapsulePicker(options: [(.percent, L10n.text("百分比"), "percent"), (.amount, L10n.text("涨跌额"), "plusminus")], selection: $preferences.changeDisplay)
+                    }
+                    SettingRow(title: L10n.text("涨跌配色"), subtitle: L10n.text("单色时文字随状态栏的颜色，跳动时短暂闪一下涨跌色。")) {
+                        CapsulePicker(options: [(.color, L10n.text("彩色"), "paintpalette"), (.mono, L10n.text("单色"), "circle.lefthalf.filled")], selection: $preferences.menuBarColoring)
+                    }
+                }
+            }
+
+            SettingsSection(title: L10n.text("固定在状态栏"), subtitle: L10n.text("拖动可调整顺序。")) {
+                SettingsCard {
+                    if pinned.isEmpty {
+                        SettingRow(title: L10n.text("还没有固定的项目"), subtitle: L10n.text("状态栏会只显示招财猫图标。")) { EmptyView() }
+                    }
+                    ForEach(pinned) { asset in
+                        AssetListRow(asset: asset) {
+                            Button(L10n.text("取消固定"), systemImage: "minus.circle.fill") { model.togglePin(asset.id) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                        }
+                        .reorderable(asset.id, in: $preferences.menuBar, id: \.self)
+                    }
+                    SettingRow(title: L10n.text("固定其他自选")) {
+                        Menu {
+                            ForEach(unpinned) { asset in
+                                Button("\(asset.label)  \(asset.displayName)") { model.togglePin(asset.id) }
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                                .frame(width: 26, height: 26)
+                                .background(.primary.opacity(0.08), in: .circle)
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .disabled(unpinned.isEmpty)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The real menu bar view on a wallpaper-style tile, in the menu bar's current appearance.
+private struct WallpaperPreview: View {
+    let dark: Bool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Wallpaper()
+            HStack(spacing: 0) {
+                MenuBarView(alignment: .trailing)
+                    .frame(height: 24)
+                Text(Date.now.formatted(.dateTime.hour().minute()))
+                    .font(.system(size: 11, weight: .medium))
+                    .padding(.leading, 10)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(dark ? Color.black.opacity(0.28) : Color.white.opacity(0.4))
+        }
+        .frame(height: 52)
+        .frame(maxWidth: .infinity)
+        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(dark ? 0.1 : 0.4), lineWidth: 0.5) }
+        .environment(\.colorScheme, dark ? .dark : .light)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(L10n.text(dark ? "深色状态栏预览" : "浅色状态栏预览"))
+    }
+}
+
+/// A tiny menu bar across the top of the wallpaper, for the 排列 tiles.
+private struct MenuBarThumbnail: View {
+    let layout: Preferences.MenuBarLayout
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Spacer(minLength: 0)
+                switch layout {
+                case .row:
+                    tick(34); tick(28)
+                case .carousel:
+                    VStack(spacing: 2) {
+                        tick(34).opacity(0.35).offset(y: -2)
+                        tick(34)
+                    }
+                    .frame(height: 12)
+                    .clipped()
+                case .twoLine:
+                    twoLine; twoLine
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 16)
+            .background(colorScheme == .dark ? Color.black.opacity(0.25) : Color.white.opacity(0.5))
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func tick(_ width: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            Circle().fill(.primary.opacity(0.85)).frame(width: 5, height: 5)
+            Capsule().fill(.primary.opacity(0.85)).frame(width: width * 0.45, height: 3)
+            Capsule().fill(Palette.emerald).frame(width: width * 0.3, height: 3)
+        }
+    }
+
+    private var twoLine: some View {
+        HStack(spacing: 2) {
+            Circle().fill(.primary.opacity(0.85)).frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 1.5) {
+                Capsule().fill(.primary.opacity(0.85)).frame(width: 14, height: 2.6)
+                Capsule().fill(Palette.emerald).frame(width: 10, height: 2)
+            }
+        }
+    }
+}
+
+// MARK: 面板
+
+struct PanelPane: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsSection(title: L10n.text("布局")) {
+                SettingsCard {
+                    ToggleRow(title: L10n.text("换算托盘"), subtitle: L10n.text("在自选上方显示货币换算。"), isOn: $preferences.showsTray)
+                    SettingRow(title: L10n.text("自选密度")) {
+                        CapsulePicker(options: [(.comfortable, L10n.text("舒适"), "rectangle.grid.1x2"), (.compact, L10n.text("紧凑"), "list.bullet")], selection: $preferences.density)
+                    }
+                    ToggleRow(title: L10n.text("氛围微光"), subtitle: L10n.text("面板顶部随自选的涨跌泛起一层很淡的光。"), isOn: $preferences.ambientGlow)
+                }
+            }
+            SettingsSection(title: L10n.text("走势图")) {
+                SettingsCard {
+                    SettingRow(title: L10n.text("默认走势区间")) {
+                        PopUpValue(options: ChartRange.allCases.map { ($0, $0.title) }, selection: $preferences.defaultRange)
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.text("图表样式"))
+                            .font(.system(size: 13))
+                        TilePicker(options: [(.area, L10n.text("面积线")), (.candles, L10n.text("蜡烛图"))], selection: $preferences.chartStyle) { style in
+                            MiniChart(candles: style == .candles)
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+}
+
+/// A miniature chart card for the 图表样式 tiles, in the panel's own colours.
+private struct MiniChart: View {
+    var candles: Bool
+
+    private let values: [Double] = [0.3, 0.5, 0.4, 0.62, 0.52, 0.74, 0.62, 0.86, 0.78]
+
+    var body: some View {
+        Canvas { context, size in
+            let inset: CGFloat = 7
+            let width = size.width - inset * 2, height = size.height - inset * 2
+            func point(_ index: Int) -> CGPoint {
+                CGPoint(x: inset + width * CGFloat(index) / CGFloat(values.count - 1), y: inset + height * (1 - values[index]))
+            }
+            if candles {
+                for index in 1..<values.count {
+                    let up = values[index] >= values[index - 1]
+                    let color = up ? Palette.emerald : Palette.coral
+                    let a = point(index - 1).y, b = point(index).y, x = point(index).x
+                    var wick = Path()
+                    wick.move(to: CGPoint(x: x, y: min(a, b) - 3))
+                    wick.addLine(to: CGPoint(x: x, y: max(a, b) + 3))
+                    context.stroke(wick, with: .color(color), lineWidth: 0.8)
+                    context.fill(Path(roundedRect: CGRect(x: x - 2, y: min(a, b), width: 4, height: max(1.5, abs(a - b))), cornerRadius: 0.8), with: .color(color))
+                }
+            } else {
+                var line = Path()
+                line.addLines(values.indices.map(point))
+                var area = line
+                area.addLine(to: CGPoint(x: inset + width, y: size.height))
+                area.addLine(to: CGPoint(x: inset, y: size.height))
+                area.closeSubpath()
+                context.fill(area, with: .linearGradient(Gradient(colors: [Palette.emerald.opacity(0.3), Palette.emerald.opacity(0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                context.stroke(line, with: .color(Palette.emerald), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(width: 62, height: 44)
+        .background(Palette.shell, in: .rect(cornerRadius: 7, style: .continuous))
+        .clipShape(.rect(cornerRadius: 7, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 3, y: 1.5)
+    }
+}
+
+// MARK: 外观
+
+struct AppearancePane: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 10) {
+                SettingsCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.text("颜色方案"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        TilePicker(options: [(.auto, L10n.text("自动")), (.light, L10n.text("浅色")), (.dark, L10n.text("深色"))], selection: $preferences.appearance) { appearance in
+                            SchemeThumbnail(appearance: appearance)
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Footnote(text: L10n.text("颜色方案作用于面板、设置窗口和菜单；状态栏里的行情始终跟随菜单栏。"))
+            }
+
+            SettingsSection(title: L10n.text("涨跌颜色")) {
+                SettingsCard {
+                    TilePicker(options: [(false, L10n.text("绿涨红跌")), (true, L10n.text("红涨绿跌"))], selection: $preferences.redUp) { redUp in
+                        TrendThumbnail(redUp: redUp)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            SettingsSection(title: L10n.text("数字")) {
+                SettingsCard {
+                    SettingRow(title: L10n.text("价格精度"), subtitle: preferences.precision == .smart ? L10n.text("智能：去掉没有意义的尾数，如 3,772.19。") : L10n.text("完整：按交易所报价的精度显示，如 3,772.190。")) {
+                        CapsulePicker(options: [(.smart, L10n.text("智能"), "sparkles"), (.full, L10n.text("完整"), "number")], selection: $preferences.precision)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A miniature of Koban's own panel in each colour scheme; 自动 is split diagonally.
+private struct SchemeThumbnail: View {
+    let appearance: Preferences.Appearance
+
+    var body: some View {
+        switch appearance {
+        case .light: MiniPanel(dark: false)
+        case .dark: MiniPanel(dark: true)
+        case .auto:
+            ZStack {
+                MiniPanel(dark: false)
+                MiniPanel(dark: true)
+                    .mask {
+                        GeometryReader { geometry in
+                            Path { path in
+                                let w = geometry.size.width, h = geometry.size.height
+                                path.move(to: CGPoint(x: w * 0.62, y: 0))
+                                path.addLine(to: CGPoint(x: w, y: 0))
+                                path.addLine(to: CGPoint(x: w, y: h))
+                                path.addLine(to: CGPoint(x: w * 0.38, y: h))
+                                path.closeSubpath()
+                            }
+                        }
+                    }
+            }
+        }
+    }
+}
+
+/// Two small charts on a panel-coloured card: one rising, one falling, in the colours the choice gives them.
+private struct TrendThumbnail: View {
+    let redUp: Bool
+
+    var body: some View {
+        let green = Palette.emerald, red = Palette.coral
+        VStack(spacing: 5) {
+            Spark(values: [0.2, 0.35, 0.3, 0.55, 0.5, 0.75, 0.85], color: redUp ? red : green)
+            Spark(values: [0.85, 0.7, 0.75, 0.5, 0.55, 0.3, 0.2], color: redUp ? green : red)
+        }
+        .padding(7)
+        .frame(width: 62, height: 44)
+        .background(Palette.shell, in: .rect(cornerRadius: 7, style: .continuous))
+        .shadow(color: .black.opacity(0.25), radius: 3, y: 1.5)
+    }
+
+    private struct Spark: View {
+        let values: [Double]
+        let color: Color
+
+        var body: some View {
+            Canvas { context, size in
+                var line = Path()
+                line.addLines(values.indices.map { CGPoint(x: size.width * CGFloat($0) / CGFloat(values.count - 1), y: size.height * (1 - values[$0])) })
+                var area = line
+                area.addLine(to: CGPoint(x: size.width, y: size.height))
+                area.addLine(to: CGPoint(x: 0, y: size.height))
+                area.closeSubpath()
+                context.fill(area, with: .color(color.opacity(0.16)))
+                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+        }
+    }
+}
+
+// MARK: 自选
+
+struct WatchlistPane: View {
+    @Environment(AppModel.self) private var model
+    @State private var query = ""
+    @State private var results: [Asset] = []
+    @State private var importing = false
+    @State private var importMessage: String?
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsSection(title: L10n.text("添加")) {
+                SettingsCard {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField(L10n.text("搜索"), text: $query, prompt: Text(L10n.text("搜索股票、汇率、加密货币…")))
+                            .textFieldStyle(.plain)
+                    }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    ForEach(results.prefix(6)) { asset in
+                        AssetListRow(asset: asset) {
+                            AddButton(added: model.contains(asset.id)) { model.toggleWatch(asset) }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection(title: L10n.format("自选（%d）", preferences.watchlist.count), subtitle: L10n.text("拖动可调整顺序，固定的项目会显示在状态栏。")) {
+                SettingsCard {
+                    if preferences.watchlist.isEmpty {
+                        SettingRow(title: L10n.text("自选是空的。")) { EmptyView() }
+                    }
+                    ForEach(preferences.watchlist) { asset in
+                        AssetListRow(asset: asset) {
+                            let pinned = model.isPinned(asset.id)
+                            Button(L10n.text(pinned ? "从状态栏取消固定" : "固定到状态栏"), systemImage: pinned ? "pin.fill" : "pin") {
+                                model.togglePin(asset.id)
+                            }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(pinned ? AnyShapeStyle(Palette.gold) : AnyShapeStyle(.secondary))
+                            .symbolEffect(.bounce, value: pinned)
+                            .help(L10n.text(pinned ? "从状态栏取消固定" : "固定到状态栏"))
+                            Button(L10n.text("移除"), systemImage: "minus.circle.fill") { model.remove(asset.id) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                                .help(L10n.text("移除"))
+                        }
+                        .reorderable(asset.id, in: $preferences.watchlist, id: \.id)
+                    }
+                }
+            }
+
+            SettingsCard {
+                SettingRow(title: L10n.text("从 TradingView 导入"), subtitle: importMessage ?? L10n.text("导入 TradingView 导出的自选表（.txt）。")) {
+                    PillButton(title: L10n.text("选择文件…")) { importing = true }
+                }
+            }
+        }
+        .task(id: query) {
+            let text = query.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { results = []; return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            results = (try? await model.market.search(text)) ?? []
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .text]) { result in
+            guard case .success(let url) = result else { return }
+            Task { await importFile(url) }
+        }
+    }
+
+    private func importFile(_ url: URL) async {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+            importMessage = L10n.text("无法读取这个文件。")
+            return
+        }
+        let symbols = WatchlistImport.symbols(in: text)
+        let (added, existing) = await model.importSymbols(symbols)
+        let skipped = symbols.count - added - existing
+        importMessage = L10n.format("已添加 %d 个，%d 个已存在，%d 个无法识别。", added, existing, skipped)
+    }
+}
+
+// MARK: 换算
+
+struct ConverterPane: View {
+    @Environment(AppModel.self) private var model
+    @State private var amount = ""
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsSection(title: L10n.text("托盘里的货币"), subtitle: L10n.format("最多 %d 种，拖动可调整顺序。", Preferences.converterLimit)) {
+                SettingsCard {
+                    ForEach(preferences.converter, id: \.self) { code in
+                        let currency = Currency.named(code) ?? Currency.fiat[0]
+                        HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                            CurrencyLogo(currency: currency, size: 22)
+                            Text(verbatim: code)
+                                .font(.system(size: 13, weight: .medium))
+                            Text(currency.name(locale: L10n.locale()))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(L10n.text("移除"), systemImage: "minus.circle.fill") { model.removeCurrency(code) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                                .disabled(preferences.converter.count <= 1)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 42)
+                        .reorderable(code, in: $preferences.converter, id: \.self)
+                    }
+                    SettingRow(title: L10n.text("添加货币")) {
+                        Menu {
+                            CurrencyChoices(current: nil, used: Set(preferences.converter)) { model.addCurrency($0) }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                                .frame(width: 26, height: 26)
+                                .background(.primary.opacity(0.08), in: .circle)
+                        }
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .disabled(preferences.converter.count >= Preferences.converterLimit)
+                    }
+                }
+            }
+            SettingsSection(title: L10n.text("默认金额")) {
+                SettingsCard {
+                    SettingRow(title: L10n.text("启动时的金额"), subtitle: L10n.text("每次启动 Koban 时，换算从这个金额开始。")) {
+                        TextField(L10n.text("金额"), text: $amount)
+                            .textFieldStyle(.plain)
+                            .multilineTextAlignment(.trailing)
+                            .font(.price(13))
+                            .frame(width: 110)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(.primary.opacity(0.07), in: .capsule)
+                            .onSubmit(commit)
+                    }
+                }
+            }
+        }
+        .onAppear { amount = Format.editable(model.preferences.converterAmount, currency: Currency.fiat[0]) }
+        .onDisappear(perform: commit)
+    }
+
+    private func commit() {
+        guard let value = Format.parse(amount), value >= 0 else { return }
+        model.preferences.converterAmount = value
+        if !model.isEditingAmount { model.amountText = Format.editable(value, currency: Currency.named(model.source) ?? Currency.fiat[0]) }
+    }
+}
+
+// MARK: 关于
+
+struct AboutPane: View {
+    var body: some View {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String
+        let build = info["CFBundleVersion"] as? String
+        VStack(spacing: 8) {
+            MascotView(mood: .happy, flip: 0, blinks: true)
+                .frame(width: 120, height: 120)
+                .padding(.bottom, 6)
+            Text(verbatim: "Koban")
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+            Text(version.map { L10n.format("版本 %@（%@）", $0, build ?? "–") } ?? L10n.text("开发版本"))
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            Text(L10n.text("在菜单栏里看股票、汇率、加密货币的实时价格。"))
+                .font(.system(size: 13))
+                .padding(.top, 6)
+            HStack(spacing: 10) {
+                Link(destination: URL(string: "https://github.com/qzz0518/Koban")!) {
+                    Label("GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .padding(.horizontal, 14)
+                        .frame(height: 28)
+                        .background(.primary.opacity(0.08), in: .capsule)
+                }
+                Link(destination: URL(string: "https://x.com/zerah_eth")!) {
+                    Label("X", systemImage: "at")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .padding(.horizontal, 14)
+                        .frame(height: 28)
+                        .background(.primary.opacity(0.08), in: .capsule)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
+            Text(L10n.text("以 MIT 许可证开源。"))
+                .font(.system(size: 11.5))
+                .foregroundStyle(.tertiary)
+                .padding(.top, 14)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 36)
+    }
+}
