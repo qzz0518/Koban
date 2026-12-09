@@ -85,8 +85,47 @@ struct ToggleRow: View {
         SettingRow(title: title, subtitle: subtitle) {
             Toggle(title, isOn: $isOn)
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .toggleStyle(SteadySwitch())
+        }
+    }
+}
+
+/// A switch that keeps its colour in a window that is not key. The system one greys out there, so every
+/// switch in Settings blinked each time an alert (Sparkle's, say) came and went.
+struct SteadySwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Track(configuration: configuration)
+    }
+
+    private struct Track: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            Button {
+                configuration.isOn.toggle()
+            } label: {
+                Capsule()
+                    .fill(configuration.isOn ? AnyShapeStyle(Palette.gold) : AnyShapeStyle(.primary.opacity(0.16)))
+                    .frame(width: 38, height: 20)
+                    .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                        Capsule()
+                            .fill(.white)
+                            .frame(width: 24, height: 16)
+                            .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
+                            .padding(2)
+                    }
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            // Like the system switch, it flips on the click that brings its window forward.
+            .allowsWindowActivationEvents(true)
+            .opacity(isEnabled ? 1 : 0.45)
+            .animation(Motion.spring, value: configuration.isOn)
+                // VoiceOver and Full Keyboard Access get the system switch this stands in for.
+                .accessibilityRepresentation {
+                    Toggle(isOn: configuration.$isOn) { configuration.label }
+                }
         }
     }
 }

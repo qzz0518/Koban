@@ -129,7 +129,10 @@ private struct PanelHeader: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 if model.searchActive {
-                    SearchField(text: $model.searchText, focused: $searchFocused)
+                    // Only the glass morphs out of the search button; the field lies over it, below.
+                    Color.clear
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
                         .glassEffect(.regular.interactive(), in: .capsule)
                         .glassEffectID("search", in: glass)
                 } else {
@@ -146,6 +149,14 @@ private struct PanelHeader: View {
                     }
                     .glassEffectID("gear", in: glass)
                 }
+            }
+        }
+        .overlay {
+            // Outside the morph: a field inside it takes focus while its frame is still moving, and its caret
+            // and prompt then stay where they began, a few points off.
+            if model.searchActive {
+                SearchField(text: $model.searchText, focused: $searchFocused)
+                    .transition(.opacity)
             }
         }
         .frame(height: 44)

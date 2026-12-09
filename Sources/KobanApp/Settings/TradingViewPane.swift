@@ -190,8 +190,7 @@ private struct ListRow: View {
                 PillButton(title: L10n.text("载入"), action: onLoad)
             } else {
                 Toggle(L10n.text("跟随"), isOn: $followed)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .toggleStyle(SteadySwitch())
                     .labelsHidden()
                     .help(L10n.text("每次同步时，自动加入这个列表里的新代码。"))
                 Text(L10n.text("跟随"))
