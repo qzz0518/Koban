@@ -1,6 +1,22 @@
-<?xml version="1.0" standalone="yes"?>
-<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Koban</title>
+        <item>
+            <title>0.1.0</title>
+            <pubDate>Wed, 09 Dec 2026 12:43:51 +0900</pubDate>
+            <link>https://github.com/qzz0518/Koban</link>
+            <sparkle:fullReleaseNotesLink>https://qzz0518.github.io/Koban/updates.html</sparkle:fullReleaseNotesLink>
+            <sparkle:version>1</sparkle:version>
+            <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:releaseNotesLink sparkle:edSignature="510w/vBx6Uyp0tTfckqp8RSGhWmoSewbJUjQNEtie6GpBj+S/trFAM3CFO/qVT8ZAFhpwm3qwu4Vow9f2OM/AA==" sparkle:length="3708">https://qzz0518.github.io/Koban/Koban-0.1.0.html</sparkle:releaseNotesLink>
+            <sparkle:releaseNotesLink xml:lang="zh" sparkle:edSignature="/cTti5ve5u/Pm5Dv22IZEsWv2MvCJcirTXG0OiAAm9yNNkBZcRnU6Gsj3+EXPo4XiDSB9y6xlpUerRmsTtdNBw==" sparkle:length="3743">https://qzz0518.github.io/Koban/Koban-0.1.0.zh.html</sparkle:releaseNotesLink>
+            <enclosure url="https://github.com/qzz0518/Koban/releases/download/v0.1.0/Koban-0.1.0.dmg" length="4809470" type="application/octet-stream" sparkle:edSignature="feH8kDZvLc5A1s1Hs5CBFaGEZowjdBeDrUUcNCrVdpFXNLHMASsNGaAova3xdPR38cCHgTbeKDo/x66QbSuIBg=="></enclosure>
+        </item>
     </channel>
-</rss>
+</rss><!-- sparkle-signatures:
+edSignature: JcKSWwt4yZ6TPrF8jjGV2a2lhw8Pi5DbxdGlEHnQKGf49qgiU3Bla1W80QvDtp1ap3UcH2thZDgBTbi+nQhiDw==
+length: 1718
+-->
