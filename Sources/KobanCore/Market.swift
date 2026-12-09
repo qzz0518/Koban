@@ -38,6 +38,16 @@ public final class Market {
     @ObservationIgnored public var publishInterval: Double = 1 {
         didSet { feedBuffer.setInterval(publishInterval) }
     }
+    /// Whether overnight (`BOATS:*`) shadow quotes are subscribed and merged into US equity quotes.
+    @ObservationIgnored public var extendedHoursEnabled: Bool = true {
+        didSet {
+            guard extendedHoursEnabled != oldValue else { return }
+            feedBuffer.setExtendedHoursEnabled(extendedHoursEnabled)
+            if !isPreview, socket != nil {
+                syncSocketSymbols()
+            }
+        }
+    }
     /// Monotonically increasing revision bumped on every published quote batch.
     public private(set) var quotesVersion: Int = 0
     /// Optional direct hook invoked on `@MainActor` right after each published batch.
@@ -50,6 +60,7 @@ public final class Market {
     // Live feed state; untouched in preview.
     @ObservationIgnored private var socket: Socket?
     @ObservationIgnored private var tracked: Set<String> = []
+    @ObservationIgnored private var subscribedOnSocket: Set<String> = []
     @ObservationIgnored private let feedBuffer = FeedBuffer()
     @ObservationIgnored private var charts: [String: ChartRequest] = [:]
     @ObservationIgnored private var lookups: [String: Lookup] = [:]
@@ -87,11 +98,10 @@ public final class Market {
             return
         }
         let socket = live()
-        let added = symbols.subtracting(tracked), removed = tracked.subtracting(symbols)
+        let removed = tracked.subtracting(symbols)
         tracked = symbols
         feedBuffer.setTracked(symbols)
         if !removed.isEmpty {
-            socket.send("quote_remove_symbols", [Self.quoteSession] + removed.sorted())
             var next = quotes
             for symbol in removed {
                 next.removeValue(forKey: symbol)
@@ -101,19 +111,18 @@ public final class Market {
             quotesVersion &+= 1
             onQuotesBatch?([])
         }
-        if !added.isEmpty {
-            socket.send("quote_add_symbols", [Self.quoteSession] + added.sorted())
-        }
+        syncSocketSymbols(using: socket)
     }
 
     /// History for one chart, oldest first. Results are cached for a minute
     /// (`.day`) or ten (longer ranges), and identical requests in flight share one fetch.
-    public func candles(for symbol: String, range: ChartRange) async throws -> [Candle] {
-        guard !isPreview else { return previewCandles(for: symbol, range: range) }
-        let key = "\(symbol)|\(range.rawValue)", now = Date()
+    public func candles(for symbol: String, range: ChartRange, extendedHours: Bool = false) async throws -> [Candle] {
+        guard !isPreview else { return previewCandles(for: symbol, range: range, extendedHours: extendedHours) }
+        let mode = chartSessionMode(for: symbol, range: range, extendedHours: extendedHours)
+        let key = "\(symbol)|\(range.rawValue)|\(mode.rawValue)", now = Date()
         history = history.filter { $0.value.expires > now }
         if let cached = history[key] { return try await cached.task.value }
-        let task = Task { try await self.fetchCandles(symbol, range: range) }
+        let task = Task { try await self.fetchCandles(symbol, range: range, session: mode) }
         history[key] = (task, now.addingTimeInterval(range == .day ? 60 : 600))
         do {
             return try await task.value
@@ -175,9 +184,15 @@ public final class Market {
         self.socket = socket
         socket.quoteSession = Self.quoteSession
         feedBuffer.setInterval(publishInterval)
+        feedBuffer.setExtendedHoursEnabled(extendedHoursEnabled)
         feedBuffer.setFlushHandler { [weak self] batch in
             Task { @MainActor [weak self] in
                 self?.applyBatch(batch)
+            }
+        }
+        feedBuffer.setNightSyncHandler { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.syncSocketSymbols()
             }
         }
         socket.onState = { [weak self] in self?.connection = $0 }
@@ -185,8 +200,10 @@ public final class Market {
             guard let self, let socket else { return }
             socket.send("quote_create_session", [Self.quoteSession])
             socket.send("quote_set_fields", [Self.quoteSession] + Wire.quoteFields)
-            if !self.tracked.isEmpty {
-                socket.send("quote_add_symbols", [Self.quoteSession] + self.tracked.sorted())
+            let desired = self.feedBuffer.desiredSocketSymbols()
+            self.subscribedOnSocket = desired
+            if !desired.isEmpty {
+                socket.send("quote_add_symbols", [Self.quoteSession] + desired.sorted())
             }
         }
         socket.onDrop = { [weak self] in self?.failAll() }
@@ -194,8 +211,7 @@ public final class Market {
         socket.onTypedMessage = { [weak self] message in
             // Fast path: regular quote ticks stay completely off `@MainActor` until the coalesced flush!
             if case .qsd(let session, let symbol, let ok, let delta, _) = message, session == Self.quoteSession {
-                guard ok else { return }
-                buffer.ingest(symbol: symbol, delta: delta)
+                buffer.ingest(symbol: symbol, delta: delta, ok: ok)
                 return
             }
             Task { @MainActor [weak self] in
@@ -204,6 +220,39 @@ public final class Market {
         }
         socket.start()
         return socket
+    }
+
+    private func syncSocketSymbols(using socket: Socket? = nil) {
+        guard let socket = socket ?? self.socket else { return }
+        let desired = feedBuffer.desiredSocketSymbols()
+        let toRemove = subscribedOnSocket.subtracting(desired)
+        let toAdd = desired.subtracting(subscribedOnSocket)
+        subscribedOnSocket = desired
+        if !toRemove.isEmpty {
+            socket.send("quote_remove_symbols", [Self.quoteSession] + toRemove.sorted())
+        }
+        if !toAdd.isEmpty {
+            socket.send("quote_add_symbols", [Self.quoteSession] + toAdd.sorted())
+        }
+    }
+
+    private func chartSessionMode(for symbol: String, range: ChartRange, extendedHours: Bool) -> Wire.SessionMode {
+        guard range == .day, extendedHours else { return .regular }
+        let cap = feedBuffer.sessionCapabilities(for: symbol)
+        if cap.known {
+            if cap.supportsNight { return .full24h }
+            if cap.supportsExtended { return .extended }
+            return .regular
+        }
+        // Before the first quote snapshot arrives, default US equity exchanges to 24h;
+        // TradingView falls back to regular automatically for symbols without 24h bars.
+        if let colon = symbol.firstIndex(of: ":") {
+            let exchange = symbol[..<colon]
+            if exchange == "NASDAQ" || exchange == "NYSE" || exchange == "AMEX" || exchange == "ARCA" || exchange == "BATS" {
+                return .full24h
+            }
+        }
+        return .regular
     }
 
     /// Applies one coalesced batch of changed quotes on `@MainActor`:
@@ -255,31 +304,31 @@ public final class Market {
         }
     }
 
-    private func fetchCandles(_ symbol: String, range: ChartRange) async throws -> [Candle] {
+    private func fetchCandles(_ symbol: String, range: ChartRange, session: Wire.SessionMode) async throws -> [Candle] {
         let plan = History.plan(range)
-        var (candles, info) = try await series(symbol, resolution: plan.resolution, count: plan.count)
+        var (candles, info) = try await series(symbol, resolution: plan.resolution, count: plan.count, session: session)
         if range == .all, candles.count < History.shortHistory {
-            (candles, info) = try await series(symbol, resolution: "1W", count: 600)
+            (candles, info) = try await series(symbol, resolution: "1W", count: 600, session: .regular)
         }
         return History.trim(candles, range: range, symbol: info)
     }
 
     /// One chart session per request: anonymous sessions take a single series
     /// each ("exceed limit of series in the session" for a second one).
-    private func series(_ symbol: String, resolution: String, count: Int) async throws -> ([Candle], History.Symbol) {
+    private func series(_ symbol: String, resolution: String, count: Int, session: Wire.SessionMode) async throws -> ([Candle], History.Symbol) {
         let socket = live()
         guard socket.isOpen else { throw MarketError.offline }
-        let session = nextID("cs")
-        defer { socket.send("chart_delete_session", [session]) }
+        let chartSession = nextID("cs")
+        defer { socket.send("chart_delete_session", [chartSession]) }
         return try await withCheckedThrowingContinuation { continuation in
-            charts[session] = ChartRequest(name: symbol, continuation: continuation)
-            socket.send("chart_create_session", [session, ""])
-            socket.send("resolve_symbol", [session, "sym_1", Wire.symbolSpec(symbol)])
+            charts[chartSession] = ChartRequest(name: symbol, continuation: continuation)
+            socket.send("chart_create_session", [chartSession, ""])
+            socket.send("resolve_symbol", [chartSession, "sym_1", Wire.symbolSpec(symbol, session: session)])
             // The last argument must be "": a range such as "1D" is a critical_error that kills the session.
-            socket.send("create_series", [session, "sds_1", "s1", "sym_1", resolution, count, ""])
+            socket.send("create_series", [chartSession, "sds_1", "s1", "sym_1", resolution, count, ""])
             Task { [weak self] in
                 try? await Task.sleep(for: Self.requestTimeout)
-                self?.finishChart(session, .timeout)
+                self?.finishChart(chartSession, .timeout)
             }
         }
     }
@@ -323,16 +372,29 @@ public final class Market {
         var fields: [String: Wire.AssetFields] = [:]
     }
 
-    /// Off-main thread-safe quote accumulator with event-driven coalesced flush (zero idle wakeups).
+    /// Off-main thread-safe quote accumulator with event-driven coalesced flush (zero idle wakeups)
+    /// and automatic `BOATS:<TICKER>` shadow tracking for US overnight sessions.
     private final class FeedBuffer: Sendable {
+        struct SessionCapabilities: Sendable {
+            var known = false
+            var supportsExtended = false
+            var supportsNight = false
+        }
+
         private struct State {
             var tracked: Set<String> = []
             var states: [String: Wire.QuoteState] = [:]
+            var nightShadows: Set<String> = []
+            var nightParents: [String: Set<String>] = [:]
+            var nightStates: [String: Wire.QuoteState] = [:]
+            var failedNightSymbols: Set<String> = []
             var lastPublished: [String: Quote] = [:]
             var dirty: Set<String> = []
             var interval: Double = 1
+            var extendedHoursEnabled = true
             var flushScheduled = false
             var onFlush: (@Sendable ([(String, Quote)]) -> Void)?
+            var onNightSync: (@Sendable () -> Void)?
         }
 
         private let state = Mutex<State>(State())
@@ -341,8 +403,59 @@ public final class Market {
             state.withLock { $0.onFlush = handler }
         }
 
+        func setNightSyncHandler(_ handler: @escaping @Sendable () -> Void) {
+            state.withLock { $0.onNightSync = handler }
+        }
+
         func setInterval(_ interval: Double) {
             state.withLock { $0.interval = max(0.25, interval) }
+        }
+
+        func desiredSocketSymbols() -> Set<String> {
+            state.withLock { $0.tracked.union($0.nightShadows) }
+        }
+
+        func sessionCapabilities(for symbol: String) -> SessionCapabilities {
+            state.withLock { s in
+                guard let st = s.states[symbol] else { return SessionCapabilities() }
+                return SessionCapabilities(
+                    known: st.subsessionsKnown,
+                    supportsExtended: st.supportsExtended,
+                    supportsNight: st.supportsNight
+                )
+            }
+        }
+
+        func setExtendedHoursEnabled(_ enabled: Bool) {
+            let shouldFlush: Bool = state.withLock { s in
+                s.extendedHoursEnabled = enabled
+                if enabled {
+                    for sym in s.tracked {
+                        guard let st = s.states[sym], st.supportsNight,
+                              let nightSym = Wire.nightSymbol(for: sym),
+                              !s.failedNightSymbols.contains(nightSym) else { continue }
+                        s.nightParents[nightSym, default: []].insert(sym)
+                        s.nightShadows.insert(nightSym)
+                        s.dirty.insert(sym)
+                    }
+                } else {
+                    s.nightParents.removeAll()
+                    s.nightShadows.removeAll()
+                    s.nightStates.removeAll()
+                    for (sym, published) in s.lastPublished where published.session == .overnight {
+                        s.dirty.insert(sym)
+                    }
+                }
+                guard !s.dirty.isEmpty, !s.flushScheduled else { return false }
+                s.flushScheduled = true
+                return true
+            }
+            if shouldFlush {
+                Task.detached(priority: .utility) { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(10))
+                    self?.flush()
+                }
+            }
         }
 
         func setTracked(_ symbols: Set<String>) {
@@ -353,22 +466,75 @@ public final class Market {
                     s.states.removeValue(forKey: sym)
                     s.lastPublished.removeValue(forKey: sym)
                     s.dirty.remove(sym)
+                    if let nightSym = Wire.nightSymbol(for: sym) {
+                        s.nightParents[nightSym]?.remove(sym)
+                        if s.nightParents[nightSym]?.isEmpty == true {
+                            s.nightParents.removeValue(forKey: nightSym)
+                            s.nightShadows.remove(nightSym)
+                            s.nightStates.removeValue(forKey: nightSym)
+                        }
+                    }
                 }
             }
         }
 
-        func ingest(symbol: String, delta: Wire.QuoteDelta) {
-            let scheduleInterval: Double? = state.withLock { s in
-                guard s.tracked.contains(symbol) else { return nil }
-                s.states[symbol, default: Wire.QuoteState()].apply(delta)
-                s.dirty.insert(symbol)
-                guard !s.flushScheduled else { return nil }
+        func ingest(symbol: String, delta: Wire.QuoteDelta, ok: Bool) {
+            let action: (delay: Double?, sync: (@Sendable () -> Void)?) = state.withLock { s in
+                if !ok {
+                    if s.nightShadows.remove(symbol) != nil {
+                        s.failedNightSymbols.insert(symbol)
+                        s.nightParents.removeValue(forKey: symbol)
+                        s.nightStates.removeValue(forKey: symbol)
+                        return (nil, s.onNightSync)
+                    }
+                    return (nil, nil)
+                }
+
+                var nightChanged = false
+                var touched = false
+                var needsPromptFlush = false
+
+                if s.tracked.contains(symbol) {
+                    var st = s.states[symbol, default: Wire.QuoteState()]
+                    st.apply(delta)
+                    s.states[symbol] = st
+                    s.dirty.insert(symbol)
+                    touched = true
+                    if s.lastPublished[symbol] == nil { needsPromptFlush = true }
+
+                    if s.extendedHoursEnabled,
+                       st.supportsNight,
+                       let nightSym = Wire.nightSymbol(for: symbol),
+                       !s.failedNightSymbols.contains(nightSym) {
+                        s.nightParents[nightSym, default: []].insert(symbol)
+                        if s.nightShadows.insert(nightSym).inserted {
+                            nightChanged = true
+                        }
+                    }
+                }
+
+                if let parents = s.nightParents[symbol], !parents.isEmpty {
+                    var nst = s.nightStates[symbol, default: Wire.QuoteState()]
+                    nst.apply(delta)
+                    s.nightStates[symbol] = nst
+                    for parent in parents where s.tracked.contains(parent) {
+                        s.dirty.insert(parent)
+                        touched = true
+                        if s.lastPublished[parent]?.session == .closed {
+                            needsPromptFlush = true
+                        }
+                    }
+                }
+
+                let sync = nightChanged ? s.onNightSync : nil
+                guard touched, !s.flushScheduled else { return (nil, sync) }
                 s.flushScheduled = true
-                // First quote for a symbol publishes promptly (50 ms coalesce window);
+                // First quote (or night activation) publishes promptly (50 ms coalesce window);
                 // steady-state updates respect `publishInterval`.
-                return s.lastPublished[symbol] == nil ? 0.05 : s.interval
+                return (needsPromptFlush ? 0.05 : s.interval, sync)
             }
-            guard let delay = scheduleInterval else { return }
+            action.sync?()
+            guard let delay = action.delay else { return }
             Task.detached(priority: .utility) { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))
                 self?.flush()
@@ -382,7 +548,14 @@ public final class Market {
                 var batch: [(String, Quote)] = []
                 batch.reserveCapacity(s.dirty.count)
                 for symbol in s.dirty {
-                    if let quote = s.states[symbol]?.makeQuote(), s.lastPublished[symbol] != quote {
+                    guard s.tracked.contains(symbol), let st = s.states[symbol] else { continue }
+                    let nightState: Wire.QuoteState? = if s.extendedHoursEnabled, st.supportsNight, let nightSym = Wire.nightSymbol(for: symbol) {
+                        s.nightStates[nightSym]
+                    } else {
+                        nil
+                    }
+                    if let quote = st.makeQuote(night: nightState, allowNight: s.extendedHoursEnabled),
+                       s.lastPublished[symbol] != quote {
                         s.lastPublished[symbol] = quote
                         batch.append((symbol, quote))
                     }
@@ -398,8 +571,8 @@ public final class Market {
 
     // MARK: - Preview
 
-    private func previewCandles(for symbol: String, range: ChartRange) -> [Candle] {
-        let count = 120, last = quotes[symbol]?.price ?? 100
+    private func previewCandles(for symbol: String, range: ChartRange, extendedHours: Bool) -> [Candle] {
+        let count = 120, last = quotes[symbol]?.display(extendedHours: extendedHours).price ?? 100
         var generator = SystemRandomNumberGenerator()
         var closes = [last]
         closes.reserveCapacity(count)
@@ -421,7 +594,11 @@ public final class Market {
             "FX_IDC:USDJPY": Quote(price: 160.364, change: 0.313, changePercent: 0.2, previousClose: 160.051, open: 160.05, high: 160.67, low: 159.98, priceScale: 1000),
             "FX_IDC:CNYJPY": Quote(price: 24.056, change: 0.02, changePercent: 0.08, previousClose: 24.036, open: 24.04, high: 24.059, low: 24.034, priceScale: 1000),
             "FX_IDC:USDCNY": Quote(price: 6.6722, change: 0.0066, changePercent: 0.1, previousClose: 6.6656, priceScale: 10_000),
-            "NASDAQ:AAPL": Quote(price: 349.46, change: 3.59, changePercent: 1.04, previousClose: 345.87, open: 348.84, high: 352.16, low: 345.33, session: .closed),
+            "NASDAQ:AAPL": Quote(
+                price: 349.46, change: 3.59, changePercent: 1.04, previousClose: 345.87,
+                open: 348.84, high: 352.16, low: 345.33, session: .pre,
+                extended: Quote.Extended(price: 352.40, change: 2.94, changePercent: 0.84, session: .pre)
+            ),
             "TVC:GOLD": Quote(price: 3_773.6, change: -6.48, changePercent: -0.17, previousClose: 3_780.08, open: 3_779, high: 3_791, low: 3_764, priceScale: 10),
         ]
         market.applyBatch(Array(samples))

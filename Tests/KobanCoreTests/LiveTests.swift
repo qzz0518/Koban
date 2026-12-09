@@ -26,8 +26,12 @@ struct LiveSmoke {
         #expect(market.connection == .live)
         for symbol in samples {
             let quote = try #require(market.quotes[symbol], "no quote for \(symbol)")
-            print("quote \(symbol): \(PriceText.string(quote.price, scale: quote.priceScale)) \(PriceText.percent(quote.changePercent)) session=\(quote.session) delay=\(quote.delay)s")
+            let extSummary = quote.extended.map { " ext=\(PriceText.string($0.price, scale: quote.priceScale)) (\($0.session))" } ?? ""
+            print("quote \(symbol): \(PriceText.string(quote.price, scale: quote.priceScale)) \(PriceText.percent(quote.changePercent)) session=\(quote.session) delay=\(quote.delay)s\(extSummary)")
         }
+        let extendedDay = try await market.candles(for: "NASDAQ:AAPL", range: .day, extendedHours: true)
+        print("candles NASDAQ:AAPL day(extended): \(extendedDay.count) bars")
+        #expect(extendedDay.count >= 2)
         let missing = currencies.subtracting(market.quotes.keys).sorted()
         #expect(missing.isEmpty, "currencies without a quote: \(missing)")
         print("currencies: \(currencies.count - missing.count)/\(currencies.count) quoted")

@@ -7,6 +7,18 @@ import Foundation
 /// carry several. The length counts UTF-16 code units (a JavaScript string
 /// length), not bytes: payloads carry names like 贵州茅台 and トヨタ自動車.
 enum Wire {
+    /// Distinguishes an explicit JSON `null` (`.clear`) from an omitted key (`nil`).
+    enum FieldUpdate<T: Sendable>: Sendable {
+        case value(T)
+        case clear
+    }
+
+    enum SessionMode: String, Sendable {
+        case regular
+        case extended
+        case full24h = "24h"
+    }
+
     /// Typed delta from one `qsd` quote update — zero ObjC bridging, zero `[String: Any]`.
     struct QuoteDelta: Sendable {
         var price: Double?
@@ -20,6 +32,11 @@ enum Wire {
         var delay: Int?
         var priceScale: Int?
         var time: Double?
+        var extendedPrice: FieldUpdate<Double>?
+        var extendedChange: FieldUpdate<Double>?
+        var extendedChangePercent: FieldUpdate<Double>?
+        var extendedTime: FieldUpdate<Double>?
+        var subsessions: [String]?
     }
 
     /// Mutable per-symbol quote accumulator stored off-main in the feed worker.
@@ -35,6 +52,13 @@ enum Wire {
         var delay: Int = 0
         var priceScale: Int = 100
         var time: Double?
+        var extendedPrice: Double?
+        var extendedChange: Double?
+        var extendedChangePercent: Double?
+        var extendedTime: Double?
+        var subsessionsKnown = false
+        var supportsExtended = false
+        var supportsNight = false
 
         mutating func apply(_ delta: QuoteDelta) {
             if let v = delta.price { price = v }
@@ -48,12 +72,70 @@ enum Wire {
             if let v = delta.delay { delay = v }
             if let v = delta.priceScale { priceScale = v }
             if let v = delta.time { time = v }
+            if let u = delta.extendedPrice {
+                switch u { case .value(let v): extendedPrice = v; case .clear: extendedPrice = nil }
+            }
+            if let u = delta.extendedChange {
+                switch u { case .value(let v): extendedChange = v; case .clear: extendedChange = nil }
+            }
+            if let u = delta.extendedChangePercent {
+                switch u { case .value(let v): extendedChangePercent = v; case .clear: extendedChangePercent = nil }
+            }
+            if let u = delta.extendedTime {
+                switch u { case .value(let v): extendedTime = v; case .clear: extendedTime = nil }
+            }
+            if let subs = delta.subsessions {
+                subsessionsKnown = true
+                supportsExtended = subs.contains("extended") || subs.contains("premarket") || subs.contains("postmarket")
+                supportsNight = subs.contains("night") || subs.contains("24h")
+            }
         }
 
-        func makeQuote() -> Quote? {
+        func makeQuote(night: QuoteState? = nil, allowNight: Bool = true) -> Quote? {
             guard let price else { return nil }
             let ch = change ?? previousClose.map { price - $0 } ?? 0
             let chp = changePercent ?? previousClose.flatMap { $0 == 0 ? nil : ch / $0 * 100 } ?? 0
+
+            var effectiveSession = session
+            var extended: Quote.Extended?
+
+            switch session {
+            case .pre, .post:
+                let fresh = extendedTime == nil || time == nil || extendedTime! >= time!
+                if fresh, let rtc = extendedPrice {
+                    let ech = extendedChange ?? (rtc - price)
+                    let echp = extendedChangePercent ?? (price == 0 ? 0 : ech / price * 100)
+                    extended = Quote.Extended(
+                        price: rtc,
+                        change: ech,
+                        changePercent: echp,
+                        time: extendedTime.map { Date(timeIntervalSince1970: $0) },
+                        session: session
+                    )
+                }
+            case .closed:
+                if allowNight,
+                   let night,
+                   night.session == .regular,
+                   let nightPrice = night.price,
+                   let nightTime = night.time,
+                   let regularTime = time,
+                   nightTime > regularTime {
+                    let nch = nightPrice - price
+                    let nchp = price == 0 ? 0 : nch / price * 100
+                    extended = Quote.Extended(
+                        price: nightPrice,
+                        change: nch,
+                        changePercent: nchp,
+                        time: Date(timeIntervalSince1970: nightTime),
+                        session: .overnight
+                    )
+                    effectiveSession = .overnight
+                }
+            case .regular, .overnight:
+                break
+            }
+
             return Quote(
                 price: price,
                 change: ch,
@@ -62,10 +144,11 @@ enum Wire {
                 open: open,
                 high: high,
                 low: low,
-                session: session,
+                session: effectiveSession,
                 delay: delay,
                 priceScale: priceScale,
-                time: time.map { Date(timeIntervalSince1970: $0) }
+                time: time.map { Date(timeIntervalSince1970: $0) },
+                extended: extended
             )
         }
     }
@@ -234,16 +317,30 @@ enum Wire {
     }
 
     /// `resolve_symbol` takes the symbol as a `=`-prefixed JSON string.
-    static func symbolSpec(_ symbol: String) -> String {
-        let data = (try? JSONSerialization.data(withJSONObject: ["symbol": symbol, "adjustment": "splits"])) ?? Data()
+    static func symbolSpec(_ symbol: String, session: SessionMode = .regular) -> String {
+        var payload: [String: String] = ["symbol": symbol, "adjustment": "splits"]
+        if session != .regular {
+            payload["session"] = session.rawValue
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
         return "=" + String(decoding: data, as: UTF8.self)
     }
 
-    /// The quote fields Koban asks for: prices for `Quote`, descriptions and
-    /// logos for `Asset`.
+    /// Maps a US equity symbol (e.g. `NASDAQ:NVDA`) to its Blue Ocean ATS overnight feed (`BOATS:NVDA`).
+    static func nightSymbol(for symbol: String) -> String? {
+        let parts = symbol.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        let exchange = parts[0], ticker = parts[1]
+        guard !ticker.isEmpty, exchange != "BOATS", exchange != "BOATS_LS" else { return nil }
+        return "BOATS:\(ticker)"
+    }
+
+    /// The quote fields Koban asks for: regular & extended-hours prices for `Quote`,
+    /// session capabilities (`subsessions`), and descriptions/logos for `Asset`.
     static let quoteFields = [
         "lp", "ch", "chp", "prev_close_price", "open_price", "high_price", "low_price", "lp_time",
-        "current_session", "update_mode", "pricescale",
+        "rtc", "rch", "rchp", "rtc_time",
+        "current_session", "update_mode", "pricescale", "subsessions",
         "short_name", "description", "local_description", "language", "type", "typespecs",
         "exchange", "currency_code", "logoid", "base-currency-logoid", "currency-logoid",
     ]
@@ -422,7 +519,12 @@ enum Wire {
                     session: v?.current_session.map { Wire.session($0) },
                     delay: v?.update_mode.map { Wire.delay(updateMode: $0) },
                     priceScale: v?.pricescale.map { max(1, Int($0)) },
-                    time: v?.lp_time
+                    time: v?.lp_time,
+                    extendedPrice: v?.rtc,
+                    extendedChange: v?.rch,
+                    extendedChangePercent: v?.rchp,
+                    extendedTime: v?.rtc_time,
+                    subsessions: v?.subsessions
                 )
                 let asset: AssetFields? = (session != quoteSession && ok && v != nil) ? AssetFields(
                     shortName: v?.short_name,
@@ -462,6 +564,10 @@ enum Wire {
         let v: QSDValues?
     }
 
+    private struct SubsessionEntry: Decodable {
+        let id: String?
+    }
+
     private struct QSDValues: Decodable {
         let lp: Double?
         let ch: Double?
@@ -471,9 +577,14 @@ enum Wire {
         let high_price: Double?
         let low_price: Double?
         let lp_time: Double?
+        let rtc: FieldUpdate<Double>?
+        let rch: FieldUpdate<Double>?
+        let rchp: FieldUpdate<Double>?
+        let rtc_time: FieldUpdate<Double>?
         let current_session: String?
         let update_mode: String?
         let pricescale: Double?
+        let subsessions: [String]?
         let short_name: String?
         let description: String?
         let local_description: String?
@@ -488,11 +599,22 @@ enum Wire {
 
         enum CodingKeys: String, CodingKey {
             case lp, ch, chp, prev_close_price, open_price, high_price, low_price, lp_time
-            case current_session, update_mode, pricescale
+            case rtc, rch, rchp, rtc_time
+            case current_session, update_mode, pricescale, subsessions
             case short_name, description, local_description, language, type, typespecs
             case exchange, currency_code, logoid
             case baseCurrencyLogoid = "base-currency-logoid"
             case currencyLogoid = "currency-logoid"
+        }
+
+        private static func decodeUpdate(
+            _ container: KeyedDecodingContainer<CodingKeys>,
+            forKey key: CodingKeys
+        ) -> FieldUpdate<Double>? {
+            guard container.contains(key) else { return nil }
+            if (try? container.decodeNil(forKey: key)) == true { return .clear }
+            if let value = try? container.decode(Double.self, forKey: key) { return .value(value) }
+            return nil
         }
 
         // TradingView occasionally sends a field with an unexpected type (e.g. null or string);
@@ -507,9 +629,14 @@ enum Wire {
             high_price = try? c.decodeIfPresent(Double.self, forKey: .high_price)
             low_price = try? c.decodeIfPresent(Double.self, forKey: .low_price)
             lp_time = try? c.decodeIfPresent(Double.self, forKey: .lp_time)
+            rtc = Self.decodeUpdate(c, forKey: .rtc)
+            rch = Self.decodeUpdate(c, forKey: .rch)
+            rchp = Self.decodeUpdate(c, forKey: .rchp)
+            rtc_time = Self.decodeUpdate(c, forKey: .rtc_time)
             current_session = try? c.decodeIfPresent(String.self, forKey: .current_session)
             update_mode = try? c.decodeIfPresent(String.self, forKey: .update_mode)
             pricescale = try? c.decodeIfPresent(Double.self, forKey: .pricescale)
+            subsessions = (try? c.decodeIfPresent([SubsessionEntry].self, forKey: .subsessions))?.compactMap(\.id)
             short_name = try? c.decodeIfPresent(String.self, forKey: .short_name)
             description = try? c.decodeIfPresent(String.self, forKey: .description)
             local_description = try? c.decodeIfPresent(String.self, forKey: .local_description)
@@ -559,6 +686,23 @@ extension Quote {
         let change = fields["ch"] as? Double ?? previousClose.map { price - $0 } ?? 0
         let changePercent = fields["chp"] as? Double
             ?? previousClose.flatMap { $0 == 0 ? nil : change / $0 * 100 } ?? 0
+        let session = Wire.session(fields["current_session"] as? String)
+        let regularTime = fields["lp_time"] as? Double
+        var extended: Quote.Extended?
+        if (session == .pre || session == .post), let rtc = fields["rtc"] as? Double {
+            let rtcTime = fields["rtc_time"] as? Double
+            if rtcTime == nil || regularTime == nil || rtcTime! >= regularTime! {
+                let ech = fields["rch"] as? Double ?? (rtc - price)
+                let echp = fields["rchp"] as? Double ?? (price == 0 ? 0 : ech / price * 100)
+                extended = Quote.Extended(
+                    price: rtc,
+                    change: ech,
+                    changePercent: echp,
+                    time: rtcTime.map { Date(timeIntervalSince1970: $0) },
+                    session: session
+                )
+            }
+        }
         self.init(
             price: price,
             change: change,
@@ -567,10 +711,11 @@ extension Quote {
             open: fields["open_price"] as? Double,
             high: fields["high_price"] as? Double,
             low: fields["low_price"] as? Double,
-            session: Wire.session(fields["current_session"] as? String),
+            session: session,
             delay: Wire.delay(updateMode: fields["update_mode"] as? String),
             priceScale: (fields["pricescale"] as? Double).map { max(1, Int($0)) } ?? 100,
-            time: (fields["lp_time"] as? Double).map { Date(timeIntervalSince1970: $0) }
+            time: regularTime.map { Date(timeIntervalSince1970: $0) },
+            extended: extended
         )
     }
 }

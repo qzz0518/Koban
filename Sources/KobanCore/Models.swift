@@ -82,7 +82,35 @@ public enum Logo {
 }
 
 public struct Quote: Equatable, Sendable {
-    public enum Session: String, Sendable { case regular, pre, post, closed }
+    public enum Session: String, Sendable { case regular, pre, post, overnight, closed }
+
+    public struct Extended: Equatable, Sendable {
+        public var price: Double
+        /// Against the last regular-session close (`Quote.price`).
+        public var change: Double
+        public var changePercent: Double
+        public var time: Date?
+        public var session: Session
+
+        public init(price: Double, change: Double, changePercent: Double, time: Date? = nil, session: Session) {
+            self.price = price
+            self.change = change
+            self.changePercent = changePercent
+            self.time = time
+            self.session = session
+        }
+    }
+
+    public struct Display: Equatable, Sendable {
+        public var price: Double
+        public var change: Double
+        public var changePercent: Double
+        /// Baseline for change calculations and the 1-day reference line:
+        /// regular close during extended/overnight sessions, `previousClose` otherwise.
+        public var reference: Double?
+        public var session: Session
+        public var isExtended: Bool
+    }
 
     public var price: Double
     /// Against the previous close; for 24-hour markets that is 00:00 UTC.
@@ -98,11 +126,14 @@ public struct Quote: Equatable, Sendable {
     /// 100 means two decimals, 1 means none.
     public var priceScale: Int
     public var time: Date?
+    /// Live pre-market, after-hours, or overnight (Blue Ocean ATS) quote when active.
+    public var extended: Extended?
 
     public init(
         price: Double, change: Double, changePercent: Double, previousClose: Double? = nil,
         open: Double? = nil, high: Double? = nil, low: Double? = nil,
-        session: Session = .regular, delay: Int = 0, priceScale: Int = 100, time: Date? = nil
+        session: Session = .regular, delay: Int = 0, priceScale: Int = 100, time: Date? = nil,
+        extended: Extended? = nil
     ) {
         self.price = price
         self.change = change
@@ -115,6 +146,30 @@ public struct Quote: Equatable, Sendable {
         self.delay = delay
         self.priceScale = priceScale
         self.time = time
+        self.extended = extended
+    }
+
+    /// Resolves the price, change, reference line, and session to show in the interface.
+    public func display(extendedHours: Bool) -> Display {
+        if extendedHours, let ext = extended {
+            return Display(
+                price: ext.price,
+                change: ext.change,
+                changePercent: ext.changePercent,
+                reference: price,
+                session: ext.session,
+                isExtended: true
+            )
+        }
+        let visibleSession: Session = (!extendedHours && session == .overnight) ? .closed : session
+        return Display(
+            price: price,
+            change: change,
+            changePercent: changePercent,
+            reference: previousClose,
+            session: visibleSession,
+            isExtended: false
+        )
     }
 }
 

@@ -28,6 +28,7 @@ Koban takes its market data from TradingView, so anything you can find on Tradin
 ## Features
 
 - **Menu bar tickers.** Pin a few assets to the menu bar, side by side or rotating every few seconds, with an optional logo, name and change.
+- **US extended & overnight hours.** Live pre-market, after-hours, and 24-hour overnight (Blue Ocean ATS) prices, changes, and 1-day charts for US equities, toggleable in Settings.
 - **Multi-currency converter.** Type an amount in the popover and every row converts at once, fiat and crypto mixed.
 - **Watchlist.** Each asset has a sparkline of the day; open it for charts over 1D, 1W, 1M, 3M, 1Y and All.
 - **Search across asset classes.** Stocks, FX, crypto, indices, futures and funds in one search, by ticker or by name, Chinese names included (茅台 finds Kweichow Moutai).

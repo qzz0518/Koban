@@ -10,13 +10,15 @@ struct ShareCard: View {
     let candles: [Candle]
     let trend: Trend
     let smart: Bool
+    let extendedHours: Bool
     let logo: NSImage?
 
     var body: some View {
         let scale = quote?.priceScale ?? 100
+        let display = quote?.display(extendedHours: extendedHours)
         // Longer ranges show the move over the range, as the spotlight hero does.
-        let change = range == .day ? quote?.change : quote.flatMap { quote in candles.first.map { quote.price - $0.close } }
-        let percent = range == .day ? quote?.changePercent : change.flatMap { change in candles.first.map { $0.close == 0 ? 0 : change / $0.close * 100 } }
+        let change = range == .day ? display?.change : display.flatMap { d in candles.first.map { d.price - $0.close } }
+        let percent = range == .day ? display?.changePercent : change.flatMap { change in candles.first.map { $0.close == 0 ? 0 : change / $0.close * 100 } }
         let up = (change ?? 0) >= 0
         let accent = trend.color(change ?? 0)
         VStack(alignment: .leading, spacing: 0) {
@@ -36,22 +38,35 @@ struct ShareCard: View {
                     Text(asset.displayName).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
                 }
                 Spacer()
+                if range == .day, let display, display.isExtended, let label = display.session.label {
+                    Text(label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.1), in: .capsule)
+                }
                 Text(range.title)
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(.white.opacity(0.1), in: .capsule)
             }
-            if let quote {
-                Text(verbatim: PriceText.string(quote.price, scale: scale, smart: smart))
+            if let quote, let display {
+                Text(verbatim: PriceText.string(display.price, scale: scale, smart: smart))
                     .font(.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit())
                     .padding(.top, 18)
                 HStack(spacing: 8) {
                     Image(systemName: up ? "arrow.up.right" : "arrow.down.right")
-                    Text(verbatim: "\(Format.change(change ?? quote.change, scale: scale, smart: smart))  \(PriceText.percent(percent ?? quote.changePercent))")
+                    Text(verbatim: "\(Format.change(change ?? display.change, scale: scale, smart: smart))  \(PriceText.percent(percent ?? display.changePercent))")
                 }
                 .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(accent)
+                if range == .day, display.isExtended {
+                    Text(verbatim: "\(L10n.format("收盘 %@", PriceText.string(quote.price, scale: scale, smart: smart)))  \(Format.change(quote.change, scale: scale, smart: smart))  \(PriceText.percent(quote.changePercent))")
+                        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.55))
+                        .padding(.top, 4)
+                }
             }
             ShareChart(candles: candles, color: accent)
                 .frame(height: 110)
@@ -102,7 +117,7 @@ struct ShareCard: View {
         var candles: [Candle] = []
         if case .loaded(let loaded)? = model.chart(asset.id, range) { candles = loaded }
         let logo = asset.logos.first.flatMap { LogoStore.shared.nsImage(for: $0) }
-        let card = ShareCard(asset: asset, quote: model.market.quotes[asset.id], range: range, candles: candles, trend: model.trend, smart: model.smartPrices, logo: logo)
+        let card = ShareCard(asset: asset, quote: model.market.quotes[asset.id], range: range, candles: candles, trend: model.trend, smart: model.smartPrices, extendedHours: model.preferences.showsExtendedHours, logo: logo)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 2
         guard let image = renderer.cgImage else { return nil }

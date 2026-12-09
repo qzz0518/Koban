@@ -84,19 +84,20 @@ private struct TickerView: View {
     var body: some View {
         let preferences = model.preferences
         let quote = model.market.quote(for: asset.id)
+        let display = quote?.display(extendedHours: preferences.showsExtendedHours)
         let mono = (coloring ?? preferences.menuBarColoring) == .mono
-        let changeColor: AnyShapeStyle = mono ? AnyShapeStyle(flash ?? .primary) : AnyShapeStyle(trend.color(quote?.change ?? 0))
+        let changeColor: AnyShapeStyle = mono ? AnyShapeStyle(flash ?? .primary) : AnyShapeStyle(trend.color(display?.change ?? 0))
         Group {
             if twoLine {
                 HStack(spacing: 4) {
                     if preferences.showsLogo { AssetLogo(asset: asset, size: 14) }
                     VStack(alignment: .leading, spacing: -1) {
-                        price(quote, size: 9.5, weight: .semibold)
+                        price(quote, display: display, size: 9.5, weight: .semibold)
                         HStack(spacing: 3) {
                             Text(asset.label)
                                 .foregroundStyle(.secondary)
-                            if preferences.showsChange, let quote {
-                                change(quote).foregroundStyle(changeColor)
+                            if preferences.showsChange, let quote, let display {
+                                change(quote, display: display).foregroundStyle(changeColor)
                             }
                         }
                         .font(.system(size: 7.5, weight: .semibold))
@@ -111,9 +112,9 @@ private struct TickerView: View {
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
-                    price(quote, size: 12, weight: .medium)
-                    if preferences.showsChange, let quote {
-                        change(quote)
+                    price(quote, display: display, size: 12, weight: .medium)
+                    if preferences.showsChange, let quote, let display {
+                        change(quote, display: display)
                             .font(.price(11))
                             .foregroundStyle(changeColor)
                     }
@@ -123,7 +124,7 @@ private struct TickerView: View {
         .lineLimit(1)
         // Hard cuts, not fades: every animated frame in a status item is re-snapshotted for each
         // menu bar (one per display), which kept rolling digits near 95 % CPU on macOS 27.
-        .onChange(of: quote?.price) { old, new in
+        .onChange(of: display?.price) { old, new in
             guard mono, let old, let new, old != new, !reduceMotion else { return }
             flash = trend.color(new - old)
             Task {
@@ -132,27 +133,33 @@ private struct TickerView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText(quote))
+        .accessibilityLabel(accessibilityText(quote, display: display))
     }
 
-    @ViewBuilder private func price(_ quote: Quote?, size: CGFloat, weight: Font.Weight) -> some View {
-        if let quote {
-            Text(PriceText.string(quote.price, scale: quote.priceScale, compact: true, smart: smart))
+    @ViewBuilder private func price(_ quote: Quote?, display: Quote.Display?, size: CGFloat, weight: Font.Weight) -> some View {
+        if let quote, let display {
+            Text(PriceText.string(display.price, scale: quote.priceScale, compact: true, smart: smart))
                 .font(.price(size, weight))
         } else {
             Text(verbatim: "—").font(.price(size, weight)).foregroundStyle(.secondary)
         }
     }
 
-    private func change(_ quote: Quote) -> some View {
+    private func change(_ quote: Quote, display: Quote.Display) -> some View {
         let text = model.preferences.changeDisplay == .percent
-            ? PriceText.percent(quote.changePercent)
-            : Format.change(quote.change, scale: quote.priceScale, smart: smart)
+            ? PriceText.percent(display.changePercent)
+            : Format.change(display.change, scale: quote.priceScale, smart: smart)
         return Text(text)
     }
 
-    private func accessibilityText(_ quote: Quote?) -> String {
-        guard let quote else { return asset.label }
-        return [asset.label, PriceText.string(quote.price, scale: quote.priceScale, smart: smart), PriceText.percent(quote.changePercent)].joined(separator: ", ")
+    private func accessibilityText(_ quote: Quote?, display: Quote.Display?) -> String {
+        guard let quote, let display else { return asset.label }
+        var parts = [asset.label]
+        if display.isExtended, let label = display.session.label {
+            parts.append(label)
+        }
+        parts.append(PriceText.string(display.price, scale: quote.priceScale, smart: smart))
+        parts.append(PriceText.percent(display.changePercent))
+        return parts.joined(separator: ", ")
     }
 }

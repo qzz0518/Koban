@@ -72,6 +72,8 @@
 "已收盘" = "Closed";
 "盘前" = "Pre-market";
 "盘后" = "After hours";
+"夜盘" = "Overnight";
+"收盘 %@" = "Close %@";
 "延迟 %d 分钟" = "Delayed %d min";
 "%@ 走势图" = "%@ price chart";
 "正在载入图表" = "Loading chart";
@@ -198,8 +200,10 @@
 "走势图刷新间隔" = "Chart refresh";
 "面板打开时，迷你走势图和图表最多多久重新读取一次。" = "While the panel is open, how often sparklines and charts reload at most.";
 "显示" = "Display";
+"显示盘前盘后与夜盘价格" = "Show extended & overnight prices";
+"美股在盘前、盘后和夜盘时段显示实时价格与涨跌，并同步到 1 日走势图。" = "Shows live pre-market, after-hours and overnight US stock prices, changes and 1-day charts.";
 "显示盘前盘后与延迟标记" = "Show session and delay badges";
-"在图表上方标出 已收盘、盘前、盘后 和 延迟 N 分钟。" = "Marks closed, pre-market, after-hours and delayed quotes above the chart.";
+"在行情旁标出 已收盘、盘前、盘后、夜盘 和 延迟 N 分钟。" = "Marks closed, pre-market, after-hours, overnight and delayed quotes next to prices.";
 "双行" = "Two lines";
 "悬停时暂停" = "Pause on hover";
 "指针停在状态栏上时不切换。" = "Holds still while the pointer is over the menu bar item.";

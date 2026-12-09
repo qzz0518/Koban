@@ -54,13 +54,14 @@ import Testing
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let first = Preferences(defaults: defaults)
-    #expect(first.refreshSeconds == 1 && first.precision == .smart && first.layout == .row)
+    #expect(first.refreshSeconds == 1 && first.precision == .smart && first.layout == .row && first.showsExtendedHours == true)
     first.layout = .twoLine
     first.refreshSeconds = 15
     first.chartStyle = .candles
+    first.showsExtendedHours = false
     first.converter = ["USD", "JPY", "CNY", "EUR", "GBP"]
     let second = Preferences(defaults: defaults)
-    #expect(second.layout == .twoLine && second.refreshSeconds == 15 && second.chartStyle == .candles)
+    #expect(second.layout == .twoLine && second.refreshSeconds == 15 && second.chartStyle == .candles && second.showsExtendedHours == false)
     #expect(second.converter == ["USD", "JPY", "CNY", "EUR"])
 }
 

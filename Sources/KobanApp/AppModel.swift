@@ -166,6 +166,7 @@ final class AppModel {
         account = preview && !debug.signedOut ? .preview() : TradingViewAccount(defaults: defaults)
         preferences = Preferences(defaults: defaults)
         debug.seed(preferences)
+        market.extendedHoursEnabled = preferences.showsExtendedHours
         converterSource = defaults.string(forKey: "converterSource") ?? "USD"
         amountText = ""
         amountText = Format.editable(preferences.converterAmount, currency: Currency.named(source) ?? Currency.fiat[0])
@@ -231,6 +232,22 @@ final class AppModel {
         observeChanges({ [weak self] in self?.preferences.refreshSeconds }) { [weak self] seconds in
             self?.market.publishInterval = seconds
         }
+        observeChanges({ [weak self] in self?.preferences.showsExtendedHours }) { [weak self] enabled in
+            guard let self else { return }
+            let changed = self.market.extendedHoursEnabled != enabled
+            self.market.extendedHoursEnabled = enabled
+            self.recomputeSummary()
+            guard changed else { return }
+            for key in Array(self.fetchedAt.keys) where key.range == .day {
+                self.fetchedAt.removeValue(forKey: key)
+            }
+            if self.panelPresented {
+                self.refreshSparklines()
+                if let id = self.spotlightID {
+                    Task { await self.loadChart(id, .day, force: true) }
+                }
+            }
+        }
         observeChanges({ [weak self] in self?.preferences.appearance }) { [weak self] appearance in
             guard let self else { return }
             // The menu bar item keeps following the menu bar; everything the app draws follows this.
@@ -268,6 +285,7 @@ final class AppModel {
     private func recomputeSummary() {
         let quotes = market.quotes
         let watchlist = preferences.watchlist
+        let extendedHours = preferences.showsExtendedHours
         var up = 0
         var down = 0
         var leaderPercent = 0.0
@@ -278,12 +296,13 @@ final class AppModel {
 
         for asset in watchlist {
             guard let q = quotes[asset.id] else { continue }
+            let d = q.display(extendedHours: extendedHours)
             quotedCount += 1
-            if q.session != .closed { allClosed = false }
+            if d.session != .closed { allClosed = false }
             if q.delay > 0 { anyDelayed = true }
-            if q.change > 0 { up += 1 } else if q.change < 0 { down += 1 }
-            if q.changePercent > leaderPercent {
-                leaderPercent = q.changePercent
+            if d.change > 0 { up += 1 } else if d.change < 0 { down += 1 }
+            if d.changePercent > leaderPercent {
+                leaderPercent = d.changePercent
                 leaderLabel = asset.label
             }
         }
@@ -294,7 +313,7 @@ final class AppModel {
             mood = forced
         } else if conn == .offline || (quotedCount > 0 && allClosed) {
             mood = .sleepy
-        } else if preferences.menuBar.contains(where: { (quotes[$0]?.changePercent ?? 0) < -2 }) {
+        } else if preferences.menuBar.contains(where: { (quotes[$0]?.display(extendedHours: extendedHours).changePercent ?? 0) < -2 }) {
             mood = .worried
         } else if up > down * 2 && up >= 2 {
             mood = .happy
@@ -390,7 +409,8 @@ final class AppModel {
 
     func copyPrice(_ asset: Asset) {
         guard let quote = market.quotes[asset.id] else { return }
-        copy(PriceText.string(quote.price, scale: quote.priceScale, smart: smartPrices))
+        let display = quote.display(extendedHours: preferences.showsExtendedHours)
+        copy(PriceText.string(display.price, scale: quote.priceScale, smart: smartPrices))
     }
 
     func copy(_ string: String) {
@@ -492,7 +512,7 @@ final class AppModel {
         fetchedAt[key] = Date()
         do {
             if debug.chartsFail { throw MarketError.offline }
-            let candles = try await market.candles(for: id, range: range)
+            let candles = try await market.candles(for: id, range: range, extendedHours: preferences.showsExtendedHours)
             slot.state = .loaded(candles)
             if range == .day {
                 slot.sparkline = SparklineData.build(from: candles)

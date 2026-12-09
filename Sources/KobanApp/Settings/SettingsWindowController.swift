@@ -327,7 +327,7 @@ extension SettingsPane {
     var keywords: [String] {
         switch self {
         case .general: [L10n.text("更新"), L10n.text("登录时启动"), L10n.text("招财猫"), L10n.text("退出")]
-        case .market: [L10n.text("刷新频率"), L10n.text("连接"), L10n.text("走势图"), L10n.text("盘前")]
+        case .market: [L10n.text("刷新频率"), L10n.text("连接"), L10n.text("走势图"), L10n.text("盘前"), L10n.text("盘后"), L10n.text("夜盘")]
         case .menubar: [L10n.text("排列"), L10n.text("轮播"), L10n.text("双行"), L10n.text("单色"), L10n.text("固定")]
         case .panel: [L10n.text("换算托盘"), L10n.text("密度"), L10n.text("蜡烛图"), L10n.text("微光")]
         case .appearance: [L10n.text("颜色方案"), L10n.text("深色"), L10n.text("浅色"), L10n.text("涨跌颜色"), L10n.text("价格精度")]

@@ -966,15 +966,24 @@ extension ChartRange {
     }
 }
 
+extension Quote.Session {
+    var label: String? {
+        switch self {
+        case .closed: L10n.text("已收盘")
+        case .pre: L10n.text("盘前")
+        case .post: L10n.text("盘后")
+        case .overnight: L10n.text("夜盘")
+        case .regular: nil
+        }
+    }
+}
+
 extension Quote {
     /// 已收盘 · 延迟 15 分钟, or nil for a plain live regular session.
-    var statusCaption: String? {
+    func statusCaption(extendedHours: Bool) -> String? {
         var parts: [String] = []
-        switch session {
-        case .closed: parts.append(L10n.text("已收盘"))
-        case .pre: parts.append(L10n.text("盘前"))
-        case .post: parts.append(L10n.text("盘后"))
-        case .regular: break
+        if let label = display(extendedHours: extendedHours).session.label {
+            parts.append(label)
         }
         if delay > 0 { parts.append(L10n.format("延迟 %d 分钟", max(1, delay / 60))) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

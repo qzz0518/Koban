@@ -28,7 +28,7 @@ struct SpotlightCard: View {
         VStack(alignment: .leading, spacing: 12) {
             LiveHero(assetID: asset.id, range: range, scrub: scrub, model: model)
                 .frame(maxWidth: .infinity)
-                .frame(height: 54)
+                .fixedSize(horizontal: false, vertical: true)
             RangeCapsule(selection: $range)
             Group {
                 switch state {
@@ -122,11 +122,14 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
     private var reduceMotion: Bool
     private var pendingInitial = true
     private var lastCaptionKey: (String?, Bool)?
+    private var lastRegularKey: (String?, Bool)?
+    private var showsRegularSummary = false
 
     private let priceLayer = RollingTextLayer()
     private let changeLayer = RollingTextLayer()
     private let captionBgLayer = CALayer()
     private let captionTextLayer = CATextLayer()
+    private let regularSummaryLayer = CATextLayer()
 
     init(assetID: String, range: ChartRange, scrub: ScrubState, model: AppModel, scale: CGFloat, reduceMotion: Bool) {
         self.assetID = assetID
@@ -144,6 +147,10 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
         captionBgLayer.addSublayer(captionTextLayer)
         captionBgLayer.isHidden = true
         layer?.addSublayer(captionBgLayer)
+        regularSummaryLayer.contentsScale = self.displayScale
+        regularSummaryLayer.truncationMode = .end
+        regularSummaryLayer.isHidden = true
+        layer?.addSublayer(regularSummaryLayer)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         observeAndUpdate(initial: true)
@@ -154,6 +161,20 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: showsRegularSummary ? 72 : 54)
+    }
+
+    override func layout() {
+        super.layout()
+        if !regularSummaryLayer.isHidden, bounds.width > 0 {
+            var f = regularSummaryLayer.frame
+            if f.width != bounds.width {
+                f.size.width = bounds.width
+                regularSummaryLayer.frame = f
+            }
+        }
+    }
 
     func configure(assetID: String, range: ChartRange, scale: CGFloat, reduceMotion: Bool) {
         let changed = self.assetID != assetID || self.range != range || self.displayScale != max(1, scale) || self.reduceMotion != reduceMotion
@@ -161,6 +182,7 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
         if self.assetID != assetID || self.range != range {
             pendingInitial = true
             lastCaptionKey = nil
+            lastRegularKey = nil
         }
         self.assetID = assetID
         self.range = range
@@ -173,6 +195,7 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
         super.viewDidChangeEffectiveAppearance()
         pendingInitial = true
         lastCaptionKey = nil
+        lastRegularKey = nil
         LiveRefreshScheduler.shared.schedule(self)
     }
 
@@ -195,19 +218,36 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
             let redUp = model.preferences.redUp
             let smart = model.preferences.precision == .smart
             let showBadges = model.preferences.showsSessionBadges
-            return (quote, hover, firstClose, redUp, smart, showBadges)
+            let extendedHours = model.preferences.showsExtendedHours
+            return (quote, hover, firstClose, redUp, smart, showBadges, extendedHours)
         } onChange: { [weak self] in
             if let self { LiveRefreshScheduler.enqueue(self) }
         }
 
-        let (quote, hover, firstClose, redUp, smart, showBadges) = state
+        let (quote, hover, firstClose, redUp, smart, showBadges, extendedHours) = state
         let colors = ThemeColors.forAppearance(effectiveAppearance)
         let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let scale = quote?.priceScale ?? 100
-        let price = hover?.close ?? quote?.price
-        let reference = range == .day ? (quote?.previousClose ?? firstClose) : firstClose
-        let change = price.flatMap { p in reference.map { p - $0 } } ?? quote?.change
-        let percent = change.flatMap { ch in reference.map { $0 == 0 ? 0 : ch / $0 * 100 } } ?? quote?.changePercent
+        let display = quote?.display(extendedHours: extendedHours)
+
+        let price: Double?
+        let change: Double?
+        let percent: Double?
+        if let hover {
+            price = hover.close
+            let reference = range == .day ? (display?.reference ?? firstClose) : firstClose
+            change = reference.map { hover.close - $0 }
+            percent = change.flatMap { ch in reference.map { $0 == 0 ? 0 : ch / $0 * 100 } }
+        } else if range == .day {
+            price = display?.price
+            change = display?.change
+            percent = display?.changePercent
+        } else {
+            price = display?.price
+            let reference = firstClose
+            change = price.flatMap { p in reference.map { p - $0 } } ?? display?.change
+            percent = change.flatMap { ch in reference.map { $0 == 0 ? 0 : ch / $0 * 100 } } ?? display?.changePercent
+        }
 
         if let price {
             let text = PriceText.string(price, scale: scale, smart: smart)
@@ -270,7 +310,7 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
                 ? .dateTime.hour().minute()
                 : range == .week ? .dateTime.month().day().hour().minute() : .dateTime.year().month().day()
             caption = hover.time.formatted(style)
-        } else if showBadges, let status = quote?.statusCaption {
+        } else if showBadges, let status = quote?.statusCaption(extendedHours: extendedHours) {
             caption = status
         } else {
             caption = range == .day ? nil : range.title
@@ -311,6 +351,42 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
         } else {
             lastCaptionKey = nil
             captionBgLayer.isHidden = true
+        }
+
+        let regularText: String?
+        if let quote, let display, display.isExtended, range == .day {
+            let closeStr = PriceText.string(quote.price, scale: scale, smart: smart)
+            regularText = "\(L10n.format("收盘 %@", closeStr))  \(Format.change(quote.change, scale: scale, smart: smart))  \(PriceText.percent(quote.changePercent))"
+        } else {
+            regularText = nil
+        }
+
+        let nextShowsRegular = regularText != nil
+        if let regularText {
+            let regKey = (regularText, isDark)
+            let regY = rowY + max(changeLayer.contentHeight, 16) + 4
+            let regW = bounds.width > 0 ? bounds.width : 330
+            if lastRegularKey?.0 != regKey.0 || lastRegularKey?.1 != regKey.1 {
+                lastRegularKey = regKey
+                let regFont = FontCache.font(size: 11, weight: .medium, rounded: true, monospacedDigits: true)
+                regularSummaryLayer.isHidden = false
+                regularSummaryLayer.contentsScale = displayScale
+                regularSummaryLayer.font = regFont
+                regularSummaryLayer.fontSize = 11
+                regularSummaryLayer.foregroundColor = colors.secondary.cgColor
+                regularSummaryLayer.string = regularText
+                regularSummaryLayer.frame = CGRect(x: 0, y: regY, width: regW, height: 15)
+            } else if regularSummaryLayer.frame.origin.y != regY || regularSummaryLayer.frame.width != regW {
+                regularSummaryLayer.frame = CGRect(x: 0, y: regY, width: regW, height: 15)
+            }
+        } else {
+            lastRegularKey = nil
+            regularSummaryLayer.isHidden = true
+        }
+
+        if nextShowsRegular != showsRegularSummary {
+            showsRegularSummary = nextShowsRegular
+            invalidateIntrinsicContentSize()
         }
     }
 }
@@ -513,12 +589,14 @@ private final class LiveDayRangeNSView: NSView, LiveRefreshable {
             let quote = model.market.quote(for: assetID)
             let redUp = model.preferences.redUp
             let smart = model.preferences.precision == .smart
-            return (quote, redUp, smart)
+            let extendedHours = model.preferences.showsExtendedHours
+            return (quote, redUp, smart, extendedHours)
         } onChange: { [weak self] in
             if let self { LiveRefreshScheduler.enqueue(self) }
         }
 
-        let (quote, redUp, smart) = state
+        let (quote, redUp, smart, extendedHours) = state
+        let display = quote?.display(extendedHours: extendedHours)
         let w = bounds.width, h = bounds.height
         guard w > 40, h > 20 else { return }
 
@@ -582,8 +660,8 @@ private final class LiveDayRangeNSView: NSView, LiveRefreshable {
             closeValue.frame = CGRect(x: w - closeValW - 2, y: bottomY, width: closeValW + 2, height: 14)
         }
 
-        dotInnerLayer.backgroundColor = colors.trend(quote?.change ?? 0, redUp: redUp).cgColor
-        if let low = quote?.low, let high = quote?.high, let price = quote?.price, high > low {
+        dotInnerLayer.backgroundColor = colors.trend(display?.change ?? 0, redUp: redUp).cgColor
+        if let low = quote?.low, let high = quote?.high, let price = display?.price, high > low {
             let fraction = min(1, max(0, (price - low) / (high - low)))
             let targetX = 5.5 + CGFloat(fraction) * max(0, cachedLeftColW - 11)
             dotLayer.isHidden = false
@@ -938,16 +1016,18 @@ private final class NativePriceChartNSView: NSView, LiveRefreshable {
         let live = withObservationTracking {
             let quote = model.market.quote(for: assetID)
             let redUp = model.preferences.redUp
-            return (quote, redUp)
+            let extendedHours = model.preferences.showsExtendedHours
+            return (quote, redUp, extendedHours)
         } onChange: { [weak self] in
             if let self { LiveRefreshScheduler.enqueue(self) }
         }
 
-        let (quote, redUp) = live
+        let (quote, redUp, extendedHours) = live
+        let display = quote?.display(extendedHours: extendedHours)
         trend = Trend(redUp: redUp)
-        previousClose = range == .day ? quote?.previousClose : nil
+        previousClose = range == .day ? display?.reference : nil
 
-        if let price = quote?.price, !displayCandles.isEmpty {
+        if let price = display?.price, !displayCandles.isEmpty {
             let last = displayCandles.count - 1
             displayCandles[last].close = price
             if price > displayCandles[last].high { displayCandles[last].high = price }

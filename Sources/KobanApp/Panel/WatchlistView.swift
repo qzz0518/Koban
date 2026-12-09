@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import KobanCore
 import Observation
 import SwiftUI
@@ -133,8 +134,13 @@ struct WatchlistRow: View {
             }
             .buttonStyle(.plain)
             .modifier(LiveAccessibility(label: asset.displayName) {
-                model.market.quote(for: asset.id).map {
-                    "\(PriceText.string($0.price, scale: $0.priceScale, smart: model.preferences.precision == .smart)), \(PriceText.percent($0.changePercent))"
+                model.market.quote(for: asset.id).map { quote in
+                    let d = quote.display(extendedHours: model.preferences.showsExtendedHours)
+                    var parts: [String] = []
+                    if d.isExtended, let label = d.session.label { parts.append(label) }
+                    parts.append(PriceText.string(d.price, scale: quote.priceScale, smart: model.preferences.precision == .smart))
+                    parts.append(PriceText.percent(d.changePercent))
+                    return parts.joined(separator: ", ")
                 }
             })
             if spotlit {
@@ -200,15 +206,21 @@ private struct RowContent: View {
         HStack(spacing: 10) {
             AssetLogo(asset: asset, size: compact ? 24 : 28)
             VStack(alignment: .leading, spacing: compact ? 0 : 1) {
-                HStack(spacing: 5) {
+                HStack(spacing: 0) {
                     if pinned {
                         Circle()
                             .fill(Palette.gold)
                             .frame(width: 5, height: 5)
+                            .padding(.trailing, 5)
                             .accessibilityLabel(L10n.text("已固定"))
                     }
                     Text(asset.label)
                         .font(.system(size: 13, weight: .semibold))
+                        .layoutPriority(2)
+                    if !spotlit {
+                        LiveSessionBadge(assetID: asset.id, compact: compact, model: model)
+                            .fixedSize()
+                    }
                 }
                 if !compact {
                     Text(asset.displayName)
@@ -228,6 +240,144 @@ private struct RowContent: View {
         .padding(.horizontal, 8)
         .frame(height: compact ? 40 : 48)
         .contentShape(.rect)
+    }
+}
+
+/// Self-observing pure-CALayer pill (`盘前` / `盘后` / `夜盘`) next to the asset ticker.
+/// Zero SwiftUI invalidations or layout passes on 1-second quote ticks.
+private struct LiveSessionBadge: NSViewRepresentable {
+    let assetID: String
+    let compact: Bool
+    let model: AppModel
+
+    func makeNSView(context: Context) -> LiveSessionBadgeNSView {
+        LiveSessionBadgeNSView(
+            assetID: assetID,
+            compact: compact,
+            model: model,
+            scale: context.environment.displayScale
+        )
+    }
+
+    func updateNSView(_ view: LiveSessionBadgeNSView, context: Context) {
+        view.configure(assetID: assetID, compact: compact, scale: context.environment.displayScale)
+    }
+}
+
+@MainActor
+private final class LiveSessionBadgeNSView: NSView, LiveRefreshable {
+    private struct BadgeKey: Equatable {
+        let text: String?
+        let isDark: Bool
+        let compact: Bool
+        let scale: CGFloat
+    }
+
+    private var assetID: String
+    private var compact: Bool
+    private let model: AppModel
+    private var displayScale: CGFloat
+    private var lastKey: BadgeKey?
+    private var cachedSize: CGSize = .zero
+
+    private let bgLayer = CALayer()
+    private let textLayer = CATextLayer()
+
+    init(assetID: String, compact: Bool, model: AppModel, scale: CGFloat) {
+        self.assetID = assetID
+        self.compact = compact
+        self.model = model
+        self.displayScale = max(1, scale)
+        super.init(frame: .zero)
+        wantsLayer = true
+        textLayer.contentsScale = self.displayScale
+        textLayer.alignmentMode = .center
+        bgLayer.addSublayer(textLayer)
+        bgLayer.isHidden = true
+        layer?.addSublayer(bgLayer)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        observeAndUpdate()
+        CATransaction.commit()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var intrinsicContentSize: NSSize { cachedSize }
+
+    func configure(assetID: String, compact: Bool, scale: CGFloat) {
+        let s = max(1, scale)
+        guard self.assetID != assetID || self.compact != compact || self.displayScale != s else { return }
+        self.assetID = assetID
+        self.compact = compact
+        self.displayScale = s
+        LiveRefreshScheduler.shared.schedule(self)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        lastKey = nil
+        LiveRefreshScheduler.shared.schedule(self)
+    }
+
+    func performCoalescedRefresh() {
+        observeAndUpdate()
+    }
+
+    private func observeAndUpdate() {
+        let state = withObservationTracking {
+            let quote = model.market.quote(for: assetID)
+            let extendedHours = model.preferences.showsExtendedHours
+            let showBadges = model.preferences.showsSessionBadges
+            return (quote, extendedHours, showBadges)
+        } onChange: { [weak self] in
+            if let self { LiveRefreshScheduler.enqueue(self) }
+        }
+
+        let (quote, extendedHours, showBadges) = state
+        let display = quote?.display(extendedHours: extendedHours)
+        let text: String? = (showBadges && display?.isExtended == true) ? display?.session.label : nil
+        let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let key = BadgeKey(text: text, isDark: isDark, compact: compact, scale: displayScale)
+        guard key != lastKey else { return }
+        lastKey = key
+
+        let nextSize: CGSize
+        if let text {
+            let colors = ThemeColors.forAppearance(effectiveAppearance)
+            let fontSize: CGFloat = compact ? 9 : 9.5
+            let font = FontCache.font(size: fontSize, weight: .medium, rounded: false, monospacedDigits: false)
+            let attr = NSAttributedString(string: text, attributes: [.font: font])
+            let line = CTLineCreateWithAttributedString(attr)
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            let tw = ceil(CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil)))
+            let th = ceil(ascent + descent)
+            let pillW = tw + 10
+            let pillH = th + 2
+            let leadingGap: CGFloat = 5
+
+            bgLayer.isHidden = false
+            bgLayer.backgroundColor = colors.captionBg
+            bgLayer.cornerRadius = pillH / 2
+            bgLayer.frame = CGRect(x: leadingGap, y: 0, width: pillW, height: pillH)
+            textLayer.contentsScale = displayScale
+            textLayer.font = font
+            textLayer.fontSize = fontSize
+            textLayer.foregroundColor = colors.secondary.cgColor
+            textLayer.string = text
+            textLayer.frame = CGRect(x: 5, y: 1, width: tw + 1, height: th)
+            nextSize = CGSize(width: leadingGap + pillW, height: pillH)
+        } else {
+            bgLayer.isHidden = true
+            nextSize = .zero
+        }
+
+        if nextSize != cachedSize {
+            cachedSize = nextSize
+            invalidateIntrinsicContentSize()
+        }
     }
 }
 
@@ -394,24 +544,26 @@ private final class LiveRowTrailingNSView: NSView, LiveRefreshable {
             let spark = model.sparklineData(assetID)
             let redUp = model.preferences.redUp
             let smart = model.preferences.precision == .smart
-            return (quote, spark, redUp, smart)
+            let extendedHours = model.preferences.showsExtendedHours
+            return (quote, spark, redUp, smart, extendedHours)
         } onChange: { [weak self] in
             if let self { LiveRefreshScheduler.enqueue(self) }
         }
-        apply(quote: state.0, spark: state.1, redUp: state.2, smart: state.3, initial: initial)
+        apply(quote: state.0, spark: state.1, redUp: state.2, smart: state.3, extendedHours: state.4, initial: initial)
     }
 
-    private func apply(quote: Quote?, spark: SparklineData?, redUp: Bool, smart: Bool, initial: Bool) {
+    private func apply(quote: Quote?, spark: SparklineData?, redUp: Bool, smart: Bool, extendedHours: Bool, initial: Bool) {
         let colors = ThemeColors.forAppearance(effectiveAppearance)
-        let changeVal = quote?.change ?? spark.map { ($0.values.last ?? 0) - ($0.values.first ?? 0) } ?? 0
+        let display = quote?.display(extendedHours: extendedHours)
+        let changeVal = display?.change ?? spark.map { ($0.values.last ?? 0) - ($0.values.first ?? 0) } ?? 0
         let sparkColor = colors.trend(changeVal, redUp: redUp)
 
-        if let quote {
-            let text = PriceText.string(quote.price, scale: quote.priceScale, smart: smart)
+        if let quote, let display {
+            let text = PriceText.string(display.price, scale: quote.priceScale, smart: smart)
             let dimmedFrom = text.firstIndex(of: Self.decimalSep).map { text.distance(from: text.startIndex, to: $0) } ?? Int.max
             priceLayer.update(
                 text: text,
-                value: quote.price,
+                value: display.price,
                 dimmedFrom: dimmedFrom,
                 animates: !initial,
                 reduceMotion: reduceMotion,
@@ -436,9 +588,9 @@ private final class LiveRowTrailingNSView: NSView, LiveRefreshable {
             )
         }
 
-        let pctVal = quote?.changePercent ?? 0
-        let pctText = quote.map { PriceText.percent($0.changePercent) } ?? "—"
-        let pillTextColor = quote == nil ? colors.tertiary : colors.trend(pctVal, redUp: redUp)
+        let pctVal = display?.changePercent ?? 0
+        let pctText = display.map { PriceText.percent($0.changePercent) } ?? "—"
+        let pillTextColor = display == nil ? colors.tertiary : colors.trend(pctVal, redUp: redUp)
         changeLayer.update(
             text: pctText,
             value: pctVal,
@@ -460,7 +612,7 @@ private final class LiveRowTrailingNSView: NSView, LiveRefreshable {
         let pillH = changeLayer.contentHeight + 4
         let priceW = priceLayer.contentWidth
         let priceH = priceLayer.contentHeight
-        let pillBg = quote == nil ? colors.clear : colors.trendPillBg(pctVal, redUp: redUp)
+        let pillBg = display == nil ? colors.clear : colors.trendPillBg(pctVal, redUp: redUp)
 
         let sparkH: CGFloat = compact ? 20 : 24
         let sparkRect: CGRect
@@ -497,13 +649,13 @@ private final class LiveRowTrailingNSView: NSView, LiveRefreshable {
             sparkRect = CGRect(x: 0, y: ((h - sparkH) / 2).rounded(), width: 64, height: sparkH)
         }
 
-        let key = SparkKey(data: spark, price: quote?.price, reference: quote?.previousClose, rect: sparkRect, colorRGBA: sparkColor.rgba)
+        let key = SparkKey(data: spark, price: display?.price, reference: display?.reference, rect: sparkRect, colorRGBA: sparkColor.rgba)
         if key != lastSparkKey {
             lastSparkKey = key
             updateSparklineLayers(
                 data: spark,
-                livePrice: quote?.price,
-                reference: quote?.previousClose,
+                livePrice: display?.price,
+                reference: display?.reference,
                 rect: sparkRect,
                 strokeCG: sparkColor.cgColor,
                 fillTopCG: colors.trendSparkTop(changeVal, redUp: redUp),
@@ -511,8 +663,8 @@ private final class LiveRowTrailingNSView: NSView, LiveRefreshable {
             )
         }
 
-        let priceChanged = !initial && quote?.price != nil && lastPrice != nil && quote?.price != lastPrice
-        lastPrice = quote?.price
+        let priceChanged = !initial && display?.price != nil && lastPrice != nil && display?.price != lastPrice
+        lastPrice = display?.price
         if priceChanged && !reduceMotion && !endDotLayer.isHidden {
             pulseLayer.position = endDotLayer.position
             pulseLayer.fillColor = sparkColor.cgColor

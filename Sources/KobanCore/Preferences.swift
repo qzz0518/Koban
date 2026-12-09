@@ -47,8 +47,10 @@ public final class Preferences {
     public var refreshSeconds: Double { didSet { save(refreshSeconds, "refreshSeconds") } }
     /// How often open sparklines and charts refetch, in minutes.
     public var chartRefreshMinutes: Double { didSet { save(chartRefreshMinutes, "chartRefreshMinutes") } }
-    /// 盘前 / 盘后 / 已收盘 / 延迟 captions.
+    /// 盘前 / 盘后 / 夜盘 / 已收盘 / 延迟 captions.
     public var showsSessionBadges: Bool { didSet { save(showsSessionBadges, "showsSessionBadges") } }
+    /// Live pre-market, after-hours and overnight US equity prices and 1-day charts.
+    public var showsExtendedHours: Bool { didSet { save(showsExtendedHours, "showsExtendedHours") } }
     /// The amount a fresh converter starts from.
     public var converterAmount: Double { didSet { save(converterAmount, "converterAmount") } }
 
@@ -109,6 +111,7 @@ public final class Preferences {
         refreshSeconds = loadDouble("refreshSeconds", 1)
         chartRefreshMinutes = loadDouble("chartRefreshMinutes", 5)
         showsSessionBadges = loadBool("showsSessionBadges", true)
+        showsExtendedHours = loadBool("showsExtendedHours", true)
         converterAmount = loadDouble("converterAmount", 100)
     }
 

@@ -107,7 +107,16 @@ struct MarketPane: View {
 
             SettingsSection(title: L10n.text("显示")) {
                 SettingsCard {
-                    ToggleRow(title: L10n.text("显示盘前盘后与延迟标记"), subtitle: L10n.text("在图表上方标出 已收盘、盘前、盘后 和 延迟 N 分钟。"), isOn: $preferences.showsSessionBadges)
+                    ToggleRow(
+                        title: L10n.text("显示盘前盘后与夜盘价格"),
+                        subtitle: L10n.text("美股在盘前、盘后和夜盘时段显示实时价格与涨跌，并同步到 1 日走势图。"),
+                        isOn: $preferences.showsExtendedHours
+                    )
+                    ToggleRow(
+                        title: L10n.text("显示盘前盘后与延迟标记"),
+                        subtitle: L10n.text("在行情旁标出 已收盘、盘前、盘后、夜盘 和 延迟 N 分钟。"),
+                        isOn: $preferences.showsSessionBadges
+                    )
                 }
                 Footnote(text: L10n.text("行情来自 TradingView 的公开接口，部分交易所为延迟行情；Koban 与 TradingView 无关联。"))
             }

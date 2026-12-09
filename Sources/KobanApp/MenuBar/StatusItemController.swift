@@ -355,6 +355,7 @@ private final class StatusItemContentView: NSView, LiveRefreshable {
         let mono = preferences.menuBarColoring == .mono
         let redUp = preferences.redUp
         let changeDisplay = preferences.changeDisplay
+        let extendedHours = preferences.showsExtendedHours
         let offline = model.connection == .offline
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
@@ -363,8 +364,9 @@ private final class StatusItemContentView: NSView, LiveRefreshable {
 
         for asset in visibleAssets {
             let quote = model.market.quote(for: asset.id)
+            let display = quote?.display(extendedHours: extendedHours)
 
-            if let price = quote?.price {
+            if let price = display?.price {
                 if mono, !reduceMotion, let old = lastPrices[asset.id], old != price {
                     triggerMonoFlash(for: asset.id, delta: price - old, redUp: redUp)
                 }
@@ -386,8 +388,8 @@ private final class StatusItemContentView: NSView, LiveRefreshable {
 
             let priceText: String
             let priceSecondary: Bool
-            if let quote {
-                priceText = PriceText.string(quote.price, scale: quote.priceScale, compact: true, smart: smart)
+            if let quote, let display {
+                priceText = PriceText.string(display.price, scale: quote.priceScale, compact: true, smart: smart)
                 priceSecondary = false
             } else {
                 priceText = "—"
@@ -396,14 +398,14 @@ private final class StatusItemContentView: NSView, LiveRefreshable {
 
             let changeText: String?
             let changeTone: Tone
-            if showsChange, let quote {
+            if showsChange, let quote, let display {
                 changeText = changeDisplay == .percent
-                    ? PriceText.percent(quote.changePercent)
-                    : Format.change(quote.change, scale: quote.priceScale, smart: smart)
+                    ? PriceText.percent(display.changePercent)
+                    : Format.change(display.change, scale: quote.priceScale, smart: smart)
                 if mono {
                     changeTone = monoFlash[asset.id] ?? .primary
                 } else {
-                    changeTone = tone(for: quote.change, redUp: redUp)
+                    changeTone = tone(for: display.change, redUp: redUp)
                 }
             } else {
                 changeText = nil
