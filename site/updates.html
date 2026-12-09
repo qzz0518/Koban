@@ -151,14 +151,26 @@ html[data-lang="en"] [lang="zh-Hans"].i18n { display: none; }
 <main>
 <h1 class="i18n title" lang="zh-Hans">版本历史</h1><h1 class="i18n title" lang="en">Version History</h1>
 <p class="i18n intro" lang="zh-Hans">Koban 每个版本的变化。</p><p class="i18n intro" lang="en">What changed in each version of Koban.</p>
+<article class="release" id="v0.1.3">
+<div class="i18n" lang="en">
+<div class="heading"><h2 class="version"><a href="#v0.1.3">Version 0.1.3</a></h2><span class="current">Current Version</span></div>
+<p class="meta">Build 4 · <time datetime="2026-12-09">December 9, 2026</time></p>
+<section class="new"><h3><span class="tag">New</span></h3><ul><li>Added live pre-market and after-hours US stock prices and changes across the menu bar, watchlist rows, spotlight card, copied prices, and share cards, measured against the last regular-session close.</li><li>Added 24-hour overnight (Blue Ocean ATS) live US stock quotes over the existing WebSocket connection, automatically guarding against inactive or stale quotes.</li><li>Added extended and 24-hour 1-day charts for US equities with the regular close reference line.</li><li>Added a &quot;Show extended &amp; overnight prices&quot; toggle under Settings → Market → Display to switch back to regular-session quotes anytime.</li></ul></section><section class="improved"><h3><span class="tag">Improvements</span></h3><ul><li>Watchlist rows show a lightweight session pill (<code>Pre-market</code>, <code>After hours</code>, <code>Overnight</code>) while active, and the spotlight card keeps the regular-session close and change alongside the live extended price.</li><li>Updated Simplified Chinese, English, and Japanese localizations and Settings search keywords.</li></ul></section>
+</div>
+<div class="i18n" lang="zh-Hans">
+<div class="heading"><h2 class="version"><a href="#v0.1.3">Version 0.1.3</a></h2><span class="current">当前版本</span></div>
+<p class="meta">Build 4 · <time datetime="2026-12-09">2026年12月9日</time></p>
+<section class="new"><h3><span class="tag">新功能</span></h3><ul><li>支持美股盘前、盘后实时价格与涨跌，覆盖菜单栏、自选列表、展开卡片、复制价格和行情分享卡，涨跌均以最近一次常规盘收盘价为基准。</li><li>支持美股 24 小时夜盘（Blue Ocean ATS）实时报价，复用来自行情源的同一条 WebSocket 连接，自动过滤未开盘或过期数据。</li><li>支持美股扩展时段与 24 小时 1 日走势图，在盘前、盘后与夜盘时段同步展示连续曲线与常规收盘参考线。</li><li>在「设置 → 行情 → 显示」新增「显示盘前盘后与夜盘价格」开关，可随时切回常规盘收盘价显示。</li></ul></section><section class="improved"><h3><span class="tag">改进</span></h3><ul><li>自选列表行在盘前、盘后或夜盘生效时展示轻量时段徽标，展开后的详情卡片同时保留常规盘收盘价与正盘涨跌参考。</li><li>补齐简体中文、English 与日本語三语本地化与设置搜索关键词。</li></ul></section>
+</div>
+</article>
 <article class="release" id="v0.1.2">
 <div class="i18n" lang="en">
-<div class="heading"><h2 class="version"><a href="#v0.1.2">Version 0.1.2</a></h2><span class="current">Current Version</span></div>
+<div class="heading"><h2 class="version"><a href="#v0.1.2">Version 0.1.2</a></h2></div>
 <p class="meta">Build 3 · <time datetime="2026-12-09">December 9, 2026</time></p>
 <section class="new"><h3><span class="tag">New</span></h3><ul><li>Added macOS 15 (Sequoia) support, with native frosted-material fallbacks while keeping Liquid Glass on macOS 26 and newer.</li></ul></section><section class="improved"><h3><span class="tag">Improvements</span></h3><ul><li>Updated the About pane links with the GitHub and X icons and <code>@zerah_eth</code>.</li></ul></section><section class="fixed"><h3><span class="tag">Fixed</span></h3><ul><li>Switches in Settings now slide and cross-fade smoothly when toggled.</li><li>Pinning an asset in the Watchlist settings pane now lights up the pin immediately without switching tabs.</li><li>The top shadow and specular edge of the popover panel are no longer clipped by the top edge of its window.</li></ul></section>
 </div>
 <div class="i18n" lang="zh-Hans">
-<div class="heading"><h2 class="version"><a href="#v0.1.2">Version 0.1.2</a></h2><span class="current">当前版本</span></div>
+<div class="heading"><h2 class="version"><a href="#v0.1.2">Version 0.1.2</a></h2></div>
 <p class="meta">Build 3 · <time datetime="2026-12-09">2026年12月9日</time></p>
 <section class="new"><h3><span class="tag">新功能</span></h3><ul><li>支持 macOS 15（Sequoia），在 macOS 15 上自动使用原生毛玻璃材质样式，macOS 26 及以上保持 Liquid Glass 体验。</li></ul></section><section class="improved"><h3><span class="tag">改进</span></h3><ul><li>关于页的 GitHub 与 X 链接按钮换为品牌图标，并展示 <code>zerah_eth</code>。</li></ul></section><section class="fixed"><h3><span class="tag">修复</span></h3><ul><li>修复设置里的滑动开关切换时没有过渡动画的问题。</li><li>修复在「自选」设置页固定资产到状态栏时，图钉没有立即点亮、切换标签页后才点亮的问题。</li><li>修复主面板顶部阴影与高光边缘被窗口上边界裁切的问题。</li></ul></section>
 </div>
