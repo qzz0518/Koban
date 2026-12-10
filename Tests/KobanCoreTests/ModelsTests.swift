@@ -60,9 +60,28 @@ import Testing
     first.chartStyle = .candles
     first.showsExtendedHours = false
     first.converter = ["USD", "JPY", "CNY", "EUR", "GBP"]
+    #expect(first.chartRanges == Preferences.defaultChartRanges && !first.chartRanges.contains(.all))
+    first.defaultRange = .hour
+    first.chartRanges = [.day, .all]
+    #expect(first.defaultRange == .day)
+    first.chartRanges = []
+    #expect(first.chartRanges == [.day, .all])
+    #expect(first.activeSources == [.tradingView] && first.sourceOrder == DataSource.allCases)
+    first.enabledSources = []
+    #expect(first.enabledSources == [.tradingView])
+    first.useFirst(.longbridge)
+    first.enabledSources.insert(.tencent)
+    #expect(first.activeSources == [.longbridge, .tradingView, .tencent])
+    #expect(first.proxy == nil && !first.logosViaMirror)
+    first.proxy = Proxy(kind: .socks5, host: "127.0.0.1", port: 7890)
+    first.logosViaMirror = true
     let second = Preferences(defaults: defaults)
     #expect(second.layout == .twoLine && second.refreshSeconds == 15 && second.chartStyle == .candles && second.showsExtendedHours == false)
     #expect(second.converter == ["USD", "JPY", "CNY", "EUR"])
+    #expect(second.chartRanges == [.day, .all] && second.defaultRange == .day)
+    #expect(second.proxy == Proxy(kind: .socks5, host: "127.0.0.1", port: 7890) && second.logosViaMirror)
+    #expect(second.activeSources == [.longbridge, .tradingView, .tencent])
+    #expect(!Proxy(kind: .http, host: " ", port: 7890).isValid && !Proxy(kind: .http, host: "127.0.0.1", port: 70000).isValid)
 }
 
 @Test func fastPriceTextMatchesFoundationAcrossEdgeCases() {
@@ -110,4 +129,9 @@ import Testing
     #expect(loaded.redUp == true)
     #expect(loaded.refreshSeconds == 15.0)
     #expect(loaded.converter == ["USD", "EUR"])
+}
+
+@Test func logoMirrorProxiesTheTradingViewSVGAsPNG() {
+    #expect(Logo.mirrorURL("crypto/XTVCBTC").absoluteString
+        == "https://images.weserv.nl/?url=s3-symbol-logo.tradingview.com/crypto/XTVCBTC.svg&output=png&w=96&h=96")
 }

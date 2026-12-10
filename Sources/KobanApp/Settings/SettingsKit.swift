@@ -179,6 +179,44 @@ struct PopUpValue<Value: Hashable>: View {
     }
 }
 
+/// A row of capsules that each switch one option on or off; the last one left on stays on.
+/// `selection` keeps the order of `options`.
+struct ChipToggles<Value: Hashable>: View {
+    let options: [(Value, String)]
+    @Binding var selection: [Value]
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(options, id: \.0) { option in
+                let on = selection.contains(option.0)
+                Button {
+                    var next = Set(selection)
+                    if on { next.remove(option.0) } else { next.insert(option.0) }
+                    guard !next.isEmpty else { return }
+                    withAnimation(Motion.spring) { selection = options.map(\.0).filter(next.contains) }
+                } label: {
+                    Text(option.1)
+                        .font(.system(size: 12, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? .primary : .secondary)
+                        .padding(.horizontal, 11)
+                        .frame(height: 26)
+                        .background {
+                            Capsule().fill(on ? AnyShapeStyle(Palette.gold.opacity(colorScheme == .dark ? 0.32 : 0.24)) : AnyShapeStyle(.primary.opacity(0.07)))
+                        }
+                        .overlay {
+                            Capsule().strokeBorder(Palette.gold.opacity(on ? 0.7 : 0), lineWidth: 1)
+                        }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .fixedSize()
+    }
+}
+
 /// A capsule of choices, each with an optional small icon; the chosen one sits on a raised pill.
 struct CapsulePicker<Value: Hashable>: View {
     let options: [(Value, String, String?)]
@@ -340,6 +378,7 @@ struct PillButton: View {
     var prominent = false
     let action: () -> Void
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
@@ -350,8 +389,21 @@ struct PillButton: View {
                 .foregroundStyle(prominent ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(.primary))
                 .background(prominent ? AnyShapeStyle(Palette.gold) : AnyShapeStyle(.primary.opacity(colorScheme == .dark ? 0.1 : 0.07)), in: .capsule)
                 .contentShape(.capsule)
+                .opacity(isEnabled ? 1 : 0.45)
         }
         .buttonStyle(PressScale())
+    }
+}
+
+extension View {
+    /// A plain text field on a light capsule, as the settings rows use.
+    func capsuleField(width: CGFloat) -> some View {
+        textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .frame(width: width)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(.primary.opacity(0.07), in: .capsule)
     }
 }
 

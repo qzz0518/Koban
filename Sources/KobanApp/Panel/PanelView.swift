@@ -371,6 +371,7 @@ private struct SearchField: View {
     }
 
     private func addFirstResult() {
-        if case .results(let results) = model.search, let first = results.first { model.add(first) }
+        guard case .results(let results) = model.search else { return }
+        if let first = results.assets.first(where: { model.searchKind == nil || $0.kind == model.searchKind }) ?? results.derivatives.first { model.add(first) }
     }
 }

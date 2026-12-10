@@ -109,7 +109,7 @@ public final class TradingViewAccount {
             request.httpMethod = "POST"
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = OAuth.form([("token", tokens.refresh ?? tokens.access), ("client_id", tokens.clientID)])
-            Task { _ = try? await URLSession.shared.data(for: request) }
+            Task { _ = try? await HTTP.session.data(for: request) }
         }
         TokenStore.delete()
         defaults.removeObject(forKey: "tradingview.signedIn")
@@ -213,12 +213,12 @@ public final class TradingViewAccount {
     /// RFC 9728 then RFC 8414: the MCP URL names its authorization server, which describes itself.
     private func discover() async throws -> OAuth.Server {
         let resource = URL(string: "https://\(Self.mcpURL.host!)/.well-known/oauth-protected-resource\(Self.mcpURL.path)")!
-        let (metadata, _) = try await URLSession.shared.data(from: resource)
+        let (metadata, _) = try await HTTP.session.data(from: resource)
         guard let issuer = ((try? JSONSerialization.jsonObject(with: metadata) as? [String: Any])?["authorization_servers"] as? [String])?.first,
               let issuerURL = URL(string: issuer) else {
             throw AccountError.unreadable(OAuth.sample(metadata))
         }
-        let (data, _) = try await URLSession.shared.data(from: issuerURL.appending(path: ".well-known/oauth-authorization-server"))
+        let (data, _) = try await HTTP.session.data(from: issuerURL.appending(path: ".well-known/oauth-authorization-server"))
         do {
             return try JSONDecoder().decode(OAuth.Server.self, from: data)
         } catch {
@@ -306,7 +306,7 @@ public final class TradingViewAccount {
         request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version")
         if let session { request.setValue(session, forHTTPHeaderField: "Mcp-Session-Id") }
         request.httpBody = MCP.body(id: id, method: method, params: params)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await HTTP.session.data(for: request)
         let http = response as? HTTPURLResponse
         if let header = http?.value(forHTTPHeaderField: "Mcp-Session-Id") { session = header }
         switch http?.statusCode ?? 0 {
@@ -322,29 +322,11 @@ public final class TradingViewAccount {
     // MARK: - HTTP
 
     private func post(_ url: URL, form fields: [(String, String)]) async throws -> Data {
-        try await post(url, body: OAuth.form(fields), type: "application/x-www-form-urlencoded")
+        try await OAuth.post(url, body: OAuth.form(fields), type: "application/x-www-form-urlencoded")
     }
 
     private func post(_ url: URL, json: Data) async throws -> Data {
-        try await post(url, body: json, type: "application/json")
-    }
-
-    private func post(_ url: URL, body: Data, type: String) async throws -> Data {
-        var request = URLRequest(url: url, timeoutInterval: 30)
-        request.httpMethod = "POST"
-        request.setValue(type, forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = body
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            // OAuth endpoints explain themselves in `error` / `error_description`.
-            if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let error = object["error"] as? String {
-                throw AccountError.denied(object["error_description"] as? String ?? error)
-            }
-            throw AccountError.classify("HTTP \(status) \(OAuth.sample(data))")
-        }
-        return data
+        try await OAuth.post(url, body: json, type: "application/json")
     }
 
     private static func sample(_ payload: Any) -> String {

@@ -83,6 +83,9 @@ final class StatusItemController: NSObject {
     /// Whether the menu bar shows the item: a parked one has no screen, and one that runs off the screen
     /// or under the notch is not drawn. Only x counts, as the menu bar sits above `screen.frame` beside a notch.
     private var fits: Bool {
+        // Without a notch, an item off every screen is not crowded out: on a Mac with several displays
+        // the app's own window sits parked off-screen while each menu bar draws a copy of it.
+        guard NSScreen.screens.contains(where: { $0.auxiliaryTopLeftArea != nil }) else { return true }
         guard let frame = item.button?.window?.frame, let screen = item.button?.window?.screen,
               frame.minX >= screen.frame.minX, frame.maxX <= screen.frame.maxX else { return false }
         guard let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea else { return true }

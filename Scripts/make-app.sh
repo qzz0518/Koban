@@ -113,6 +113,7 @@ if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
 	cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 ditto "$ROOT/Resources/Licenses" "$APP/Contents/Resources/Licenses"
+ditto "$ROOT/Resources/SourceIcons" "$APP/Contents/Resources/SourceIcons"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$ROOT/THIRD-PARTY-NOTICES.md" "$APP/Contents/Resources/THIRD-PARTY-NOTICES.md"
 

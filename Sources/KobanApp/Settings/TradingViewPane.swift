@@ -60,7 +60,7 @@ struct TradingViewPane: View {
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
-                            SquircleIcon(symbol: "link", colors: SettingsPane.tradingview.colors, size: 34)
+                            SquircleIcon(symbol: "link", colors: SettingsPane.sources.colors, size: 34)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(L10n.text("连接 TradingView 账号"))
                                     .font(.system(size: 13.5, weight: .semibold))
@@ -97,6 +97,7 @@ struct TradingViewPane: View {
                         }
                     }
                     .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -202,7 +203,7 @@ private struct ListRow: View {
     }
 }
 
-private struct ErrorLine: View {
+struct ErrorLine: View {
     let text: String
     let retry: () -> Void
 

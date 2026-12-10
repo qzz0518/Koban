@@ -16,7 +16,7 @@ struct SearchBody: View {
                     }
                 }
             } else {
-                SearchResults(query: query)
+                SearchResultList(query: query)
             }
         }
         .padding(.horizontal, 8)
@@ -27,9 +27,10 @@ struct SearchBody: View {
     }
 }
 
-private struct SearchResults: View {
+private struct SearchResultList: View {
     let query: String
     @Environment(AppModel.self) private var model
+    @State private var showsDerivatives = false
 
     var body: some View {
         Group {
@@ -48,15 +49,54 @@ private struct SearchResults: View {
             case .results(let results) where results.isEmpty:
                 SearchMessage(symbol: "magnifyingglass", title: L10n.format("没有找到“%@”", query), detail: L10n.text("试试代码（如 AAPL、USDJPY）或英文名称。"))
             case .results(let results):
-                VStack(spacing: 2) {
-                    ForEach(results) { AssetResultRow(asset: $0) }
-                }
+                list(results)
             }
         }
         .task(id: query) {
+            model.searchKind = nil
+            showsDerivatives = false
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             await model.runSearch(query)
+        }
+    }
+}
+
+extension SearchResultList {
+    /// The main hits, a 全部 / 股票 / 基金… filter when they span several kinds, and warrants, CBBCs,
+    /// bonds and the like folded into one row until asked for.
+    @ViewBuilder private func list(_ results: SearchResults) -> some View {
+        @Bindable var model = model
+        let kinds = Asset.Kind.allCases.filter { kind in results.assets.contains { $0.kind == kind } }
+        VStack(spacing: 2) {
+            if kinds.count > 1 {
+                SegmentCapsule(values: [nil] + kinds.map(Optional.some), title: { $0?.title ?? L10n.text("全部") }, selection: $model.searchKind)
+                    .accessibilityLabel(L10n.text("资产类别"))
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
+            }
+            ForEach(results.assets.filter { model.searchKind == nil || $0.kind == model.searchKind }) { AssetResultRow(asset: $0) }
+            if model.searchKind == nil, !results.derivatives.isEmpty {
+                if showsDerivatives || results.assets.isEmpty {
+                    ForEach(results.derivatives) { AssetResultRow(asset: $0) }
+                } else {
+                    Button {
+                        withAnimation(Motion.spring) { showsDerivatives = true }
+                    } label: {
+                        HStack {
+                            Text(L10n.format("另有 %d 个权证、牛熊证、债券等", results.derivatives.count))
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 34)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 }

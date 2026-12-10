@@ -38,6 +38,15 @@ public final class Preferences {
     public var showsTray: Bool { didSet { save(showsTray, "showsTray") } }
     public var density: Density { didSet { save(density, "density") } }
     public var defaultRange: ChartRange { didSet { save(defaultRange, "defaultRange") } }
+    /// The ranges the spotlight's range capsule offers, in `ChartRange` order; never empty.
+    public var chartRanges: [ChartRange] {
+        didSet {
+            if chartRanges.isEmpty { chartRanges = oldValue; return }
+            save(chartRanges.map(\.rawValue), "chartRanges")
+            if !chartRanges.contains(defaultRange) { defaultRange = chartRanges.contains(.day) ? .day : chartRanges[0] }
+        }
+    }
+    public static let defaultChartRanges: [ChartRange] = [.hour, .fourHours, .day, .week, .month, .year]
     public var chartStyle: ChartStyle { didSet { save(chartStyle, "chartStyle") } }
     public var ambientGlow: Bool { didSet { save(ambientGlow, "ambientGlow") } }
     public var appearance: Appearance { didSet { save(appearance, "appearance") } }
@@ -51,6 +60,27 @@ public final class Preferences {
     public var showsSessionBadges: Bool { didSet { save(showsSessionBadges, "showsSessionBadges") } }
     /// Live pre-market, after-hours and overnight US equity prices and 1-day charts.
     public var showsExtendedHours: Bool { didSet { save(showsExtendedHours, "showsExtendedHours") } }
+    /// Fetch logos through the images.weserv.nl mirror only, for networks that block TradingView's logo CDN.
+    public var logosViaMirror: Bool { didSet { save(logosViaMirror, "logosViaMirror") } }
+    /// Every data source, in the order prices and charts are taken from them (数据源).
+    public var sourceOrder: [DataSource] { didSet { save(sourceOrder.map(\.rawValue), "sourceOrder") } }
+    /// The sources switched on; never empty.
+    public var enabledSources: Set<DataSource> {
+        didSet {
+            if enabledSources.isEmpty { enabledSources = oldValue; return }
+            save(enabledSources.map(\.rawValue).sorted(), "enabledSources")
+        }
+    }
+    /// The sources in use, in order.
+    public var activeSources: [DataSource] { sourceOrder.filter(enabledSources.contains) }
+
+    /// Switches `source` on and puts it first, as signing in to Longbridge does.
+    public func useFirst(_ source: DataSource) {
+        enabledSources.insert(source)
+        sourceOrder = [source] + sourceOrder.filter { $0 != source }
+    }
+    /// Manual proxy for every request; nil follows the system settings.
+    public var proxy: Proxy? { didSet { saveEncoded(proxy, "proxy") } }
     /// The amount a fresh converter starts from.
     public var converterAmount: Double { didSet { save(converterAmount, "converterAmount") } }
 
@@ -102,7 +132,11 @@ public final class Preferences {
         changeDisplay = loadRaw("changeDisplay", .percent)
         showsTray = loadBool("showsTray", true)
         density = loadRaw("density", .comfortable)
-        defaultRange = loadRaw("defaultRange", .day)
+        let saved = loadStrings("chartRanges", []).compactMap(ChartRange.init(rawValue:))
+        let ranges = saved.isEmpty ? Self.defaultChartRanges : ChartRange.allCases.filter(saved.contains)
+        let range = loadRaw("defaultRange", ChartRange.day)
+        chartRanges = ranges
+        defaultRange = ranges.contains(range) ? range : ranges.contains(.day) ? .day : ranges[0]
         chartStyle = loadRaw("chartStyle", .area)
         ambientGlow = loadBool("ambientGlow", true)
         appearance = loadRaw("appearance", .auto)
@@ -113,6 +147,12 @@ public final class Preferences {
         showsSessionBadges = loadBool("showsSessionBadges", true)
         showsExtendedHours = loadBool("showsExtendedHours", true)
         converterAmount = loadDouble("converterAmount", 100)
+        proxy = load("proxy", Proxy?.none)
+        logosViaMirror = loadBool("logosViaMirror", false)
+        let order = loadStrings("sourceOrder", []).compactMap(DataSource.init(rawValue:))
+        sourceOrder = order + DataSource.allCases.filter { !order.contains($0) }
+        let enabled = Set(loadStrings("enabledSources", []).compactMap(DataSource.init(rawValue:)))
+        enabledSources = enabled.isEmpty ? [.tradingView] : enabled
     }
 
     private func save(_ value: Bool, _ key: String) { defaults.set(value, forKey: key) }

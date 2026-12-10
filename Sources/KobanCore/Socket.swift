@@ -82,6 +82,21 @@ final class Socket {
         task?.send(.string(Wire.encode(method, params))) { _ in }
     }
 
+    /// Closes the socket and stops reconnecting (TradingView switched off as a source).
+    func stop() {
+        guard started else { return }
+        started = false
+        retry?.cancel()
+        retry = nil
+        watchdog?.cancel()
+        watchdog = nil
+        monitor?.cancel()
+        monitor = nil
+        generation += 1
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+    }
+
     /// Drops the current socket, if any, and opens a new one right away.
     func reconnect() {
         guard started else { return }
@@ -95,7 +110,7 @@ final class Socket {
         retry = nil
         var request = URLRequest(url: Self.url)
         request.setValue("https://www.tradingview.com", forHTTPHeaderField: "Origin")
-        let task = URLSession.shared.webSocketTask(with: request)
+        let task = HTTP.session.webSocketTask(with: request)
         generation += 1
         self.task = task
         lastHeardNs.store(DispatchTime.now().uptimeNanoseconds)

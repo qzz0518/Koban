@@ -67,6 +67,32 @@ public final class Market {
     @ObservationIgnored private var history: [String: (task: Task<[Candle], Error>, expires: Date)] = [:]
     @ObservationIgnored private var serial = 0
 
+    /// The data sources in use, in the user's order: each symbol takes its price (and chart) from the
+    /// first one with a live one, else the first with any (数据源). See `Tencent` and `Longbridge`.
+    @ObservationIgnored public var sources: [DataSource] = [.tradingView] {
+        didSet { if sources != oldValue { sourcesChanged() } }
+    }
+    /// Tencent's and Longbridge's feeds: live after an answer with prices, offline after a failure.
+    public private(set) var tencentState: Connection = .connecting
+    public private(set) var longbridgeState: Connection = .connecting
+    @ObservationIgnored private var tencentPoll: Task<Void, Never>?
+    @ObservationIgnored private var tcSnapshots: [String: PriceSnapshot] = [:]
+    @ObservationIgnored private var tcFetched: Date?
+    /// The US extended-hours pages are one request per stock and lag 20–40 s anyway: fetched at most every 20 s.
+    @ObservationIgnored private var tcLegsFetched: Date?
+    @ObservationIgnored private var lbFetched: Date?
+    /// US stocks' exchange-suffixed Tencent codes (`usAAPL.OQ`), which the chart pages need.
+    @ObservationIgnored private var tcChartCodes: [String: String] = [:]
+
+    // Longbridge's prices, while signed in and switched on; see `useLongbridge`.
+    @ObservationIgnored private var longbridge: LongbridgeAccount?
+    @ObservationIgnored private var longbridgePoll: Task<Void, Never>?
+    /// TradingView's quotes as they came, for `resolved` to choose among the sources.
+    @ObservationIgnored private var tvQuotes: [String: Quote] = [:]
+    @ObservationIgnored private var lbSnapshots: [String: PriceSnapshot] = [:]
+    /// Symbols Longbridge refused on their own; left to TradingView until the next sign-in.
+    @ObservationIgnored private var lbRefused: Set<String> = []
+
     private nonisolated static let quoteSession = "qs_koban"
     private static let requestTimeout: Duration = .seconds(15)
 
@@ -97,33 +123,73 @@ public final class Market {
             if !batch.isEmpty { applyBatch(batch) }
             return
         }
-        let socket = live()
         let removed = tracked.subtracting(symbols)
         tracked = symbols
-        feedBuffer.setTracked(symbols)
+        feedBuffer.setTracked(sources.contains(.tradingView) ? symbols : [])
         if !removed.isEmpty {
             var next = quotes
             for symbol in removed {
                 next.removeValue(forKey: symbol)
                 slots[symbol]?.quote = nil
+                tvQuotes.removeValue(forKey: symbol)
+                lbSnapshots.removeValue(forKey: symbol)
+                tcSnapshots.removeValue(forKey: symbol)
             }
             quotes = next
             quotesVersion &+= 1
             onQuotesBatch?([])
         }
-        syncSocketSymbols(using: socket)
+        if sources.contains(.tradingView) { syncSocketSymbols(using: live()) } else if socket != nil { syncSocketSymbols() }
+    }
+
+    /// Whether any source in use is delivering: the connection Koban shows.
+    public var feedState: Connection {
+        let states = sources.map { source in
+            switch source {
+            case .tradingView: connection
+            case .tencent: tencentState
+            case .longbridge: longbridge?.state == .signedIn ? longbridgeState : .offline
+            }
+        }
+        return states.contains(.live) ? .live : states.contains(.connecting) ? .connecting : .offline
     }
 
     /// History for one chart, oldest first. Results are cached for a minute
-    /// (`.day`) or ten (longer ranges), and identical requests in flight share one fetch.
+    /// (intraday ranges) or ten (longer ranges), and identical requests in flight share one fetch.
     public func candles(for symbol: String, range: ChartRange, extendedHours: Bool = false) async throws -> [Candle] {
         guard !isPreview else { return previewCandles(for: symbol, range: range, extendedHours: extendedHours) }
         let mode = chartSessionMode(for: symbol, range: range, extendedHours: extendedHours)
         let key = "\(symbol)|\(range.rawValue)|\(mode.rawValue)", now = Date()
         history = history.filter { $0.value.expires > now }
         if let cached = history[key] { return try await cached.task.value }
-        let task = Task { try await self.fetchCandles(symbol, range: range, session: mode) }
-        history[key] = (task, now.addingTimeInterval(range == .day ? 60 : 600))
+        // The sources in order; one without this chart passes to the next.
+        let task = Task {
+            var failure: Error?
+            for source in self.sources {
+                do {
+                    var candles: [Candle] = []
+                    switch source {
+                    case .tradingView:
+                        candles = try await self.fetchCandles(symbol, range: range, session: mode)
+                    case .tencent:
+                        if let tencent = Tencent.code(for: symbol) {
+                            candles = try await self.tencentCandles(symbol, code: tencent.code, inverted: tencent.inverted, range: range)
+                        }
+                    case .longbridge:
+                        if let account = self.longbridge, account.state == .signedIn, let lb = Longbridge.symbol(for: symbol) {
+                            candles = try await account.candles(lb, range: range, extendedHours: extendedHours,
+                                                                zone: Tencent.zone(for: Tencent.code(for: symbol)?.code ?? "us"))
+                        }
+                    }
+                    if candles.count >= 2 { return candles }
+                } catch {
+                    failure = failure ?? error
+                }
+            }
+            if let failure { throw failure }
+            return []
+        }
+        history[key] = (task, now.addingTimeInterval(range.isIntraday ? 60 : 600))
         do {
             return try await task.value
         } catch {
@@ -132,18 +198,46 @@ public final class Market {
         }
     }
 
-    /// Symbol search across every asset class, with names in the user's language where TradingView has them.
-    public func search(_ text: String) async throws -> [Asset] {
+    /// Symbol search across every asset class, with names in the user's language where TradingView has them;
+    /// Tencent's (US, Hong Kong and A-share stocks and funds) while TradingView is out of reach.
+    public func search(_ text: String) async throws -> SearchResults {
         guard !isPreview else {
-            return Asset.defaults.filter { text.isEmpty || $0.id.localizedCaseInsensitiveContains(text) || $0.name.localizedCaseInsensitiveContains(text) }
+            return SearchResults(assets: Asset.defaults.filter { text.isEmpty || $0.id.localizedCaseInsensitiveContains(text) || $0.name.localizedCaseInsensitiveContains(text) })
         }
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return [] }
-        let (data, response) = try await URLSession.shared.data(for: Search.request(query, language: Wire.userLanguage))
+        guard !query.isEmpty else { return SearchResults() }
+        // Tencent always: Chinese names, ADRs, and it answers where TradingView is blocked. TradingView only
+        // while its feed is up: switched off or unreachable, it would make every search wait out its timeout.
+        var order: [DataSource] = connection == .live ? [.tradingView, .tencent] : [.tencent]
+        if (sources.firstIndex(of: .tencent) ?? .max) < (sources.firstIndex(of: .tradingView) ?? .max) { order.reverse() }
+        // Both at once: the slower one bounds the wait, not their sum.
+        let useTV = order.contains(.tradingView), useTC = order.contains(.tencent)
+        async let tv = useTV ? attempt(.tradingView, query) : nil
+        async let tc = useTC ? attempt(.tencent, query) : nil
+        let answers: [DataSource: Result<SearchResults, Error>] = [.tradingView: await tv, .tencent: await tc].compactMapValues { $0 }
+        let found = order.compactMap { try? answers[$0]?.get() }
+        if found.isEmpty {
+            for source in order { if case .failure(let error)? = answers[source] { throw error } }
+        }
+        return Search.merge(found, chineseNames: Wire.userLanguage == "zh")
+    }
+
+    private func attempt(_ source: DataSource, _ query: String) async -> Result<SearchResults, Error>? {
+        do {
+            return .success(source == .tencent ? try await tencentSearch(query) : try await tradingViewSearch(query))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func tradingViewSearch(_ query: String) async throws -> SearchResults {
+        var request = Search.request(query, language: Wire.userLanguage)
+        request.timeoutInterval = 8
+        let (data, response) = try await HTTP.session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200 else {
             throw MarketError.server("search answered HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
         }
-        return try Search.assets(from: data)
+        return try Search.results(from: data)
     }
 
     /// Looks up full asset records for raw symbols, dropping ones that do not exist.
@@ -171,7 +265,7 @@ public final class Market {
 
     /// Drops the connection and opens a fresh one right away.
     public func reconnect() {
-        guard !isPreview else { return }
+        guard !isPreview, sources.contains(.tradingView) else { return }
         live().reconnect()
     }
 
@@ -237,7 +331,7 @@ public final class Market {
     }
 
     private func chartSessionMode(for symbol: String, range: ChartRange, extendedHours: Bool) -> Wire.SessionMode {
-        guard range == .day, extendedHours else { return .regular }
+        guard range.isIntraday, extendedHours else { return .regular }
         let cap = feedBuffer.sessionCapabilities(for: symbol)
         if cap.known {
             if cap.supportsNight { return .full24h }
@@ -255,9 +349,67 @@ public final class Market {
         return .regular
     }
 
-    /// Applies one coalesced batch of changed quotes on `@MainActor`:
-    /// updates only the changed `QuoteSlot`s and mutates `quotes` once.
+    /// One coalesced batch of TradingView quotes, published with any Longbridge prices laid over them.
     private func applyBatch(_ batch: [(String, Quote)]) {
+        for (symbol, quote) in batch { tvQuotes[symbol] = quote }
+        publish(batch.compactMap { symbol, _ in resolved(symbol).map { (symbol, $0) } })
+    }
+
+    /// The first live quote among the sources in order, else the first quote at all.
+    private func resolved(_ symbol: String) -> Quote? {
+        let tv = tvQuotes[symbol]
+        // TradingView's session while it is connected; the market clock otherwise.
+        let session = connection == .live ? tv?.session : nil
+        return DataSource.pick(sources.map { source in
+            switch source {
+            case .tradingView:
+                return SourceQuote(quote: tv, live: isLive(.tradingView, symbol))
+            case .tencent, .longbridge:
+                let snapshot = source == .tencent ? tcSnapshots[symbol] : lbSnapshots[symbol]
+                let quote = snapshot?.quote(base: tv, session: session, symbol: symbol, allowNight: extendedHoursEnabled)
+                return SourceQuote(quote: quote, live: isLive(source, symbol) && quote?.delay == 0)
+            }
+        })
+    }
+
+    /// Real time and fetched within the last minute.
+    private func isLive(_ source: DataSource, _ symbol: String) -> Bool {
+        switch source {
+        case .tradingView: return connection == .live && tvQuotes[symbol]?.delay == 0
+        case .tencent: return tcSnapshots[symbol] != nil && (tcFetched?.timeIntervalSinceNow ?? -.infinity) > -60
+        case .longbridge: return lbSnapshots[symbol] != nil && (lbFetched?.timeIntervalSinceNow ?? -.infinity) > -60
+        }
+    }
+
+    /// Whether `source` is in use and no source ahead of it has a live price for `symbol`: only then is it asked.
+    private func needs(_ source: DataSource, _ symbol: String) -> Bool {
+        for candidate in sources {
+            if candidate == source { return true }
+            if isLive(candidate, symbol) { return false }
+        }
+        return false
+    }
+
+    private func sourcesChanged() {
+        guard !isPreview else { return }
+        history = [:]
+        feedBuffer.setTracked(sources.contains(.tradingView) ? tracked : [])
+        if sources.contains(.tradingView) {
+            syncSocketSymbols(using: live())
+        } else {
+            tvQuotes = [:]
+            socket?.stop()
+            socket = nil
+            subscribedOnSocket = []
+            connection = .offline
+        }
+        restartTencent()
+        restartLongbridge()
+        publish(tracked.compactMap { symbol in resolved(symbol).map { (symbol, $0) } })
+    }
+
+    /// Updates only the changed `QuoteSlot`s and mutates `quotes` once.
+    private func publish(_ batch: [(String, Quote)]) {
         guard !batch.isEmpty else { return }
         var changed: [(String, Quote)] = []
         changed.reserveCapacity(batch.count)
@@ -569,6 +721,210 @@ public final class Market {
         }
     }
 
+    // MARK: - Tencent
+
+    private func restartTencent() {
+        tencentPoll?.cancel()
+        guard sources.contains(.tencent), !isPreview else {
+            tencentState = .connecting
+            tcSnapshots = [:]
+            return
+        }
+        tencentPoll = Task { [weak self] in await self?.pollTencent() }
+    }
+
+    /// One `qt.gtimg.cn` call per refresh (2 s at the fastest, 30 s while those markets are shut) for
+    /// the symbols no source ahead of Tencent has live, none while they all do; backs off on errors.
+    private func pollTencent() async {
+        var failures = 0
+        while !Task.isCancelled, sources.contains(.tencent) {
+            let symbols = tracked.filter { Tencent.code(for: $0) != nil && needs(.tencent, $0) }
+            var wait = max(2, publishInterval)
+            if !symbols.isEmpty {
+                do {
+                    let snapshots = try await fetchTencent(Array(symbols))
+                    guard !Task.isCancelled, sources.contains(.tencent) else { return }
+                    tcFetched = Date()
+                    var batch: [(String, Quote)] = []
+                    for symbol in symbols where tracked.contains(symbol) {
+                        tcSnapshots[symbol] = snapshots[symbol]
+                        if let quote = resolved(symbol) { batch.append((symbol, quote)) }
+                    }
+                    publish(batch)
+                    tencentState = snapshots.isEmpty ? .offline : .live
+                    failures = 0
+                    if batch.allSatisfy({ $0.1.session == .closed }) { wait = 30 }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    tencentState = .offline
+                    failures += 1
+                    wait = min(60, 2 * pow(2, Double(min(failures, 5))))
+                }
+            }
+            try? await Task.sleep(for: .seconds(wait))
+        }
+    }
+
+    /// Snapshots by TradingView id: quotes 60 codes a call, then, outside US regular hours, each US
+    /// stock's pre-market, after-hours or overnight price from its own page.
+    private func fetchTencent(_ symbols: [String]) async throws -> [String: PriceSnapshot] {
+        var byCode: [String: [(symbol: String, inverted: Bool)]] = [:]
+        for symbol in symbols {
+            if let (code, inverted) = Tencent.code(for: symbol) { byCode[code, default: []].append((symbol, inverted)) }
+        }
+        var result: [String: PriceSnapshot] = [:]
+        let codes = byCode.keys.sorted()
+        for start in stride(from: 0, to: codes.count, by: 60) {
+            let url = URL(string: "https://qt.gtimg.cn/q=" + codes[start..<min(start + 60, codes.count)].joined(separator: ","))!
+            let (data, response) = try await HTTP.session.data(for: URLRequest(url: url, timeoutInterval: 10))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw MarketError.server("Tencent answered HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+            }
+            for (code, parsed) in Tencent.snapshots(from: data) {
+                for entry in byCode[code] ?? [] {
+                    result[entry.symbol] = entry.inverted ? Tencent.inverted(parsed.snapshot) : parsed.snapshot
+                    if let chartCode = parsed.chartCode { tcChartCodes[entry.symbol] = chartCode }
+                }
+            }
+        }
+        guard extendedHoursEnabled, Tencent.outsideUSRegularHours() else { return result }
+        if let last = tcLegsFetched, Date().timeIntervalSince(last) < 20 {
+            for symbol in result.keys {
+                result[symbol]?.pre = tcSnapshots[symbol]?.pre
+                result[symbol]?.post = tcSnapshots[symbol]?.post
+                result[symbol]?.overnight = tcSnapshots[symbol]?.overnight
+            }
+            return result
+        }
+        tcLegsFetched = Date()
+        let pages = result.keys.compactMap { symbol in tcChartCodes[symbol].map { (symbol, $0) } }
+        let legs = await withTaskGroup(of: (String, (leg: PriceSnapshot.Leg, session: Quote.Session)?).self) { group in
+            for (symbol, chartCode) in pages {
+                group.addTask {
+                    let url = URL(string: "https://web.ifzq.gtimg.cn/appstock/app/UsMinute/query?code=\(chartCode)")!
+                    let data = try? await HTTP.session.data(for: URLRequest(url: url, timeoutInterval: 10)).0
+                    return (symbol, data.flatMap(Tencent.extendedLeg))
+                }
+            }
+            var found: [(String, (leg: PriceSnapshot.Leg, session: Quote.Session)?)] = []
+            for await item in group { found.append(item) }
+            return found
+        }
+        for case let (symbol, (leg, session)?) in legs {
+            switch session {
+            case .pre: result[symbol]?.pre = leg
+            case .post: result[symbol]?.post = leg
+            default: result[symbol]?.overnight = leg
+            }
+        }
+        return result
+    }
+
+    private func tencentCandles(_ symbol: String, code: String, inverted: Bool, range: ChartRange) async throws -> [Candle] {
+        if code.hasPrefix("us"), tcChartCodes[symbol] == nil { _ = try await fetchTencent([symbol]) }
+        guard let url = Tencent.chartURL(code: code, chartCode: tcChartCodes[symbol], range: range) else { return [] }
+        let (data, _) = try await HTTP.session.data(for: URLRequest(url: url, timeoutInterval: 15))
+        let zone = Tencent.zone(for: code)
+        var candles = Tencent.candles(from: data, range: range, zone: zone)
+        if inverted {
+            candles = candles.map { Candle(time: $0.time, open: 1 / $0.open, high: 1 / $0.low, low: 1 / $0.high, close: 1 / $0.close, volume: $0.volume) }
+        }
+        return History.trim(candles, range: range, symbol: .init(timeZone: zone, aroundTheClock: code.hasPrefix("fx")))
+    }
+
+    private func tencentSearch(_ query: String) async throws -> SearchResults {
+        var components = URLComponents(string: "https://smartbox.gtimg.cn/s3/")!
+        components.queryItems = [.init(name: "v", value: "2"), .init(name: "q", value: query), .init(name: "t", value: "all"), .init(name: "c", value: "1")]
+        let (data, _) = try await HTTP.session.data(for: URLRequest(url: components.url!, timeoutInterval: 10))
+        return Tencent.results(fromSearch: data)
+    }
+
+    // MARK: - Longbridge
+
+    /// Prices US, Hong Kong and A-share stocks from this signed-in Longbridge account; nil goes back
+    /// to TradingView's prices alone.
+    public func useLongbridge(_ account: LongbridgeAccount?) {
+        guard !isPreview, account !== longbridge || account == nil else { return }
+        longbridge = account
+        lbRefused = []
+        restartLongbridge()
+        publish(tracked.compactMap { symbol in resolved(symbol).map { (symbol, $0) } })
+    }
+
+    private func restartLongbridge() {
+        longbridgePoll?.cancel()
+        guard let account = longbridge, account.state == .signedIn, sources.contains(.longbridge), !isPreview else {
+            longbridgeState = .connecting
+            lbSnapshots = [:]
+            longbridge?.covered = 0
+            return
+        }
+        longbridgePoll = Task { [weak self] in await self?.pollLongbridge() }
+    }
+
+    /// One `/quote/quotes` call per refresh (2 s at the fastest, 30 s while every covered
+    /// market is shut), backing off on errors up to a minute.
+    private func pollLongbridge() async {
+        var failures = 0
+        while !Task.isCancelled, let account = longbridge, account.state == .signedIn, sources.contains(.longbridge) {
+            var bySymbol: [String: [String]] = [:]
+            for id in tracked where !lbRefused.contains(id) && needs(.longbridge, id) {
+                if let symbol = Longbridge.symbol(for: id) { bySymbol[symbol, default: []].append(id) }
+            }
+            var wait = max(2, publishInterval)
+            if !bySymbol.isEmpty {
+                do {
+                    let snapshots = try await fetchLongbridge(Array(bySymbol.keys), account: account)
+                    guard !Task.isCancelled, longbridge === account else { return }
+                    lbFetched = Date()
+                    var batch: [(String, Quote)] = []
+                    for (symbol, ids) in bySymbol {
+                        for id in ids where tracked.contains(id) {
+                            lbSnapshots[id] = snapshots[symbol]
+                            if let quote = resolved(id) { batch.append((id, quote)) }
+                        }
+                    }
+                    publish(batch)
+                    account.covered = bySymbol.filter { snapshots[$0.key] != nil }.values.reduce(0) { $0 + $1.count }
+                    account.problem = nil
+                    longbridgeState = .live
+                    failures = 0
+                    if batch.allSatisfy({ $0.1.session == .closed }) { wait = 30 }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if account.state != .signedIn { break }
+                    account.problem = LongbridgeAccount.describe(error)
+                    longbridgeState = .offline
+                    failures += 1
+                    wait = min(60, 2 * pow(2, Double(min(failures, 5))))
+                }
+            }
+            try? await Task.sleep(for: .seconds(wait))
+        }
+        if longbridge === nil || longbridge?.state != .signedIn { useLongbridge(nil) }
+    }
+
+    /// Batches of 500. A refused batch is tried symbol by symbol once, so one bad symbol
+    /// (the REST gateway answers those with a 500) does not take the others down with it.
+    private func fetchLongbridge(_ symbols: [String], account: LongbridgeAccount) async throws -> [String: PriceSnapshot] {
+        var result: [String: PriceSnapshot] = [:]
+        for start in stride(from: 0, to: symbols.count, by: Longbridge.batchLimit) {
+            let batch = Array(symbols[start..<min(start + Longbridge.batchLimit, symbols.count)])
+            do {
+                result.merge(try await account.quotes(batch)) { $1 }
+            } catch AccountError.server where batch.count > 1 {
+                // Only when some symbols go through are the others to blame; if none does, the gateway is.
+                var refused: [String] = [], lastError: Error?
+                for symbol in batch {
+                    do { result.merge(try await account.quotes([symbol])) { $1 } } catch { refused.append(symbol); lastError = error }
+                }
+                if let lastError, refused.count == batch.count { throw lastError }
+                lbRefused.formUnion(tracked.filter { id in refused.contains { Longbridge.symbol(for: id) == $0 } })
+            }
+        }
+        return result
+    }
+
     // MARK: - Preview
 
     private func previewCandles(for symbol: String, range: ChartRange, extendedHours: Bool) -> [Candle] {
@@ -577,7 +933,7 @@ public final class Market {
         var closes = [last]
         closes.reserveCapacity(count)
         for _ in 1..<count { closes.append(closes.last! * (1 + Double.random(in: -0.012...0.011, using: &generator))) }
-        let step: TimeInterval = [.day: 720, .week: 5040, .month: 21_600, .quarter: 64_800, .year: 262_800, .all: 1_314_000][range]!
+        let step: TimeInterval = [.hour: 30, .fourHours: 120, .day: 720, .week: 5040, .month: 21_600, .quarter: 64_800, .year: 262_800, .all: 1_314_000][range]!
         let now = Date()
         return closes.reversed().enumerated().map { index, close in
             Candle(time: now.addingTimeInterval(-step * Double(count - 1 - index)), open: close, high: close * 1.004, low: close * 0.996, close: close)

@@ -4,13 +4,13 @@ import Observation
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, market, menubar, panel, appearance, watchlist, converter, tradingview, about
+    case general, market, sources, menubar, panel, appearance, watchlist, converter, about
     var id: String { rawValue }
 }
 
 enum SearchState: Equatable {
     case loading
-    case results([Asset])
+    case results(SearchResults)
     case failed(String)
 }
 
@@ -92,6 +92,7 @@ final class AppModel {
     let preferences: Preferences
     let market: Market
     let account: TradingViewAccount
+    let longbridge: LongbridgeAccount
     @ObservationIgnored let updater = AppUpdater()
     @ObservationIgnored let loginItem = LoginItem()
     /// Where preferences live; a private suite under `-KobanDefaults`.
@@ -110,6 +111,8 @@ final class AppModel {
     @ObservationIgnored var opensSoFar = 0
     var searchActive = false
     var searchText = ""
+    /// The search's kind filter; nil shows every kind.
+    var searchKind: Asset.Kind?
     var search: SearchState = .loading
     /// The asset lifted into the spotlight card.
     var spotlightID: String?
@@ -164,9 +167,15 @@ final class AppModel {
         let preview = ProcessInfo.processInfo.environment["KOBAN_PREVIEW"] == "1"
         market = preview ? .preview() : Market()
         account = preview && !debug.signedOut ? .preview() : TradingViewAccount(defaults: defaults)
+        longbridge = preview ? .preview() : LongbridgeAccount(defaults: defaults)
         preferences = Preferences(defaults: defaults)
         debug.seed(preferences)
         market.extendedHoursEnabled = preferences.showsExtendedHours
+        // Signed in to Longbridge before 数据源 existed: keep its prices coming.
+        if defaults.object(forKey: "enabledSources") == nil, longbridge.state == .signedIn { preferences.useFirst(.longbridge) }
+        // Before the first `track`, so a TradingView switched off never connects.
+        market.sources = preferences.activeSources
+        HTTP.use(preferences.proxy)
         converterSource = defaults.string(forKey: "converterSource") ?? "USD"
         amountText = ""
         amountText = Format.editable(preferences.converterAmount, currency: Currency.named(source) ?? Currency.fiat[0])
@@ -226,11 +235,25 @@ final class AppModel {
             self.rebuildWatchlistCaches()
             self.recomputeSummary()
         }
-        observeChanges({ [weak self] in self?.market.connection }) { [weak self] _ in
+        observeChanges({ [weak self] in self?.market.feedState }) { [weak self] _ in
             self?.recomputeSummary()
         }
+        observeChanges({ [weak self] in self?.preferences.activeSources }) { [weak self] in self?.market.sources = $0 }
         observeChanges({ [weak self] in self?.preferences.refreshSeconds }) { [weak self] seconds in
             self?.market.publishInterval = seconds
+        }
+        observeChanges({ [weak self] in self?.preferences.logosViaMirror }) { LogoStore.shared.mirrorOnly = $0 }
+        observeChanges({ [weak self] in self?.longbridge.state }) { [weak self] state in
+            guard let self else { return }
+            self.market.useLongbridge(state == .signedIn ? self.longbridge : nil)
+        }
+        // `Proxy??`: a nil read would end the observation, and "no proxy" is nil.
+        var appliedProxy = preferences.proxy
+        observeChanges({ [weak self] in self.map { $0.preferences.proxy } }) { [weak self] proxy in
+            guard proxy != appliedProxy else { return }
+            appliedProxy = proxy
+            HTTP.use(proxy)
+            self?.market.reconnect()
         }
         observeChanges({ [weak self] in self?.preferences.showsExtendedHours }) { [weak self] enabled in
             guard let self else { return }
@@ -238,13 +261,12 @@ final class AppModel {
             self.market.extendedHoursEnabled = enabled
             self.recomputeSummary()
             guard changed else { return }
-            for key in Array(self.fetchedAt.keys) where key.range == .day {
-                self.fetchedAt.removeValue(forKey: key)
-            }
+            let stale = self.fetchedAt.keys.filter(\.range.isIntraday)
+            for key in stale { self.fetchedAt.removeValue(forKey: key) }
             if self.panelPresented {
                 self.refreshSparklines()
                 if let id = self.spotlightID {
-                    Task { await self.loadChart(id, .day, force: true) }
+                    for key in stale where key.id == id { Task { await self.loadChart(id, key.range, force: true) } }
                 }
             }
         }
@@ -307,7 +329,7 @@ final class AppModel {
             }
         }
 
-        let conn = debug.connection ?? market.connection
+        let conn = connection
         let mood: MascotMood
         if let forced = debug.mood {
             mood = forced
@@ -356,7 +378,8 @@ final class AppModel {
         }
     }
 
-    var connection: Market.Connection { debug.connection ?? market.connection }
+    /// Live while any data source in use delivers.
+    var connection: Market.Connection { debug.connection ?? market.feedState }
     var trend: Trend { Trend(redUp: preferences.redUp) }
     var smartPrices: Bool { preferences.precision == .smart }
     var mood: MascotMood { summary.mood }
@@ -506,7 +529,8 @@ final class AppModel {
     func loadChart(_ id: String, _ range: ChartRange, force: Bool = false) async {
         let key = ChartKey(id: id, range: range)
         let slot = chartSlot(id, range)
-        let maxAge = force ? 0 : preferences.chartRefreshMinutes * 60
+        // A 1- or 4-hour window would visibly lag behind a 5-minute cache.
+        let maxAge = force ? 0 : range == .hour || range == .fourHours ? min(60, preferences.chartRefreshMinutes * 60) : preferences.chartRefreshMinutes * 60
         if let fetched = fetchedAt[key], Date().timeIntervalSince(fetched) < maxAge, case .loaded? = slot.state { return }
         if slot.state == nil || slot.state == .failed { slot.state = .loading }
         fetchedAt[key] = Date()

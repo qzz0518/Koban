@@ -86,14 +86,7 @@ struct MarketPane: View {
 
     var body: some View {
         @Bindable var preferences = model.preferences
-        let summary = model.summary
         VStack(alignment: .leading, spacing: 24) {
-            SettingsCard {
-                SettingRow(title: L10n.text("行情源"), subtitle: "TradingView · " + (model.connection == .live ? L10n.format("已连接 · %@", summary.feedText) : summary.feedText)) {
-                    PillButton(title: L10n.text("重新连接")) { model.market.reconnect() }
-                }
-            }
-
             SettingsSection(title: L10n.text("刷新"), subtitle: L10n.text("更快更灵敏，更慢更省电。")) {
                 SettingsCard {
                     SettingRow(title: L10n.text("刷新频率"), subtitle: L10n.text("行情推送到状态栏和面板的频率。")) {
@@ -109,7 +102,7 @@ struct MarketPane: View {
                 SettingsCard {
                     ToggleRow(
                         title: L10n.text("显示盘前盘后与夜盘价格"),
-                        subtitle: L10n.text("美股在盘前、盘后和夜盘时段显示实时价格与涨跌，并同步到 1 日走势图。"),
+                        subtitle: L10n.text("美股在盘前、盘后和夜盘时段显示实时价格与涨跌，并同步到 1 日及更短的走势图。"),
                         isOn: $preferences.showsExtendedHours
                     )
                     ToggleRow(
@@ -118,9 +111,269 @@ struct MarketPane: View {
                         isOn: $preferences.showsSessionBadges
                     )
                 }
-                Footnote(text: L10n.text("行情来自 TradingView 的公开接口，部分交易所为延迟行情；Koban 与 TradingView 无关联。"))
             }
         }
+    }
+}
+
+/// 数据源: the sources side by side, each switched on or off, put in order, and signed in to or
+/// reconnected from its own row; then the network they are reached through.
+struct SourcesPane: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            SourceOrderSection()
+            ProxySection()
+        }
+    }
+}
+
+/// 取价顺序: one row per source with its coverage, state, own action and switch; drag to reorder.
+private struct SourceOrderSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var signInTask: Task<Void, Never>?
+    @State private var signInError: String?
+    @State private var tvSignInTask: Task<Void, Never>?
+    @State private var tvError: String?
+    @State private var confirmingSignOut = false
+
+    var body: some View {
+        @Bindable var preferences = model.preferences
+        SettingsSection(title: L10n.text("取价顺序"), subtitle: L10n.text("每个品种按顺序取第一个有实时价的数据源，没有就往下找，走势图也一样。只开一个就只用它。拖动可调整顺序。")) {
+            SettingsCard {
+                ForEach(preferences.sourceOrder) { source in
+                    row(source)
+                        .reorderable(source.rawValue, in: $preferences.sourceOrder, id: \.rawValue)
+                }
+            }
+            .alert(L10n.text("退出 TradingView 账号？"), isPresented: $confirmingSignOut) {
+                Button(L10n.text("退出登录"), role: .destructive, action: tvSignOut)
+                Button(L10n.text("取消"), role: .cancel) {}
+            } message: {
+                Text(L10n.text("行情照常来自 TradingView，已加入 Koban 的资产也会保留。"))
+            }
+            Footnote(text: L10n.text("腾讯和长桥不标明延迟，只开它们时延迟行情不会标出。腾讯没有加密货币，日股、金价和多数外汇没有走势图；长桥需要开通 OpenAPI，Koban 只读取行情，不读取账户和交易。搜索总是查腾讯，TradingView 连着时也一起查。Koban 与 TradingView、腾讯、长桥均无关联。"))
+        }
+    }
+
+    private func row(_ source: DataSource) -> some View {
+        let preferences = model.preferences
+        let account = model.longbridge
+        let needsSignIn = source == .longbridge && account.state != .signedIn
+        let on = Binding(
+            get: { preferences.enabledSources.contains(source) && !needsSignIn },
+            set: { enabled in
+                if enabled { preferences.enabledSources.insert(source) } else { preferences.enabledSources.remove(source) }
+            }
+        )
+        return HStack(spacing: 10) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.tertiary)
+            SourceIcon(source: source, size: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.title)
+                    .font(.system(size: 13, weight: .medium))
+                Text(subtitle(source, on: on.wrappedValue))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let problem = source == .longbridge ? signInError ?? account.problem : source == .tradingView ? tvError : nil {
+                    Text(problem)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            switch source {
+            case .tradingView where on.wrappedValue && model.market.connection != .live:
+                PillButton(title: L10n.text("重新连接")) { model.market.reconnect() }
+            // The account is optional: prices need none; it brings in TradingView watchlists (自选 › 从 TradingView 导入).
+            case .tradingView where model.account.state == .signingIn:
+                ProgressView().controlSize(.small)
+                PillButton(title: L10n.text("取消")) {
+                    tvSignInTask?.cancel()
+                    model.account.cancelSignIn()
+                }
+            case .tradingView where model.account.state == .signedIn:
+                PillButton(title: L10n.text("退出登录")) { confirmingSignOut = true }
+            case .tradingView:
+                PillButton(title: L10n.text("登录账号…"), action: tvSignIn)
+                    .help(L10n.text("可选：登录后可以在「自选」页导入你的 TradingView 自选表。行情不需要登录。"))
+            case .longbridge where account.state == .signingIn:
+                ProgressView().controlSize(.small)
+                PillButton(title: L10n.text("取消")) {
+                    signInTask?.cancel()
+                    account.cancelSignIn()
+                }
+            case .longbridge where account.state == .signedOut:
+                PillButton(title: L10n.text("登录…"), prominent: true, action: signIn)
+            case .longbridge:
+                PillButton(title: L10n.text("退出登录")) { account.signOut() }
+            default:
+                EmptyView()
+            }
+            if !needsSignIn {
+                Toggle(source.title, isOn: on)
+                    .labelsHidden()
+                    .toggleStyle(SteadySwitch())
+                    // The last one on stays on.
+                    .disabled(on.wrappedValue && preferences.activeSources == [source])
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 54)
+    }
+
+    private func subtitle(_ source: DataSource, on: Bool) -> String {
+        let coverage = switch source {
+        case .tradingView: L10n.text("全部品种，部分交易所延迟")
+        case .tencent: L10n.text("股票、外汇、金价，不用登录")
+        case .longbridge: L10n.text("美股、港股、A 股，用长桥证券账号登录")
+        }
+        guard on else { return coverage }
+        let state: Market.Connection = switch source {
+        case .tradingView: model.market.connection
+        case .tencent: model.market.tencentState
+        case .longbridge: model.market.longbridgeState
+        }
+        if source == .longbridge, state == .live, model.longbridge.covered > 0 {
+            return coverage + " · " + L10n.format("正在为 %d 只股票提供价格", model.longbridge.covered)
+        }
+        if source == .tradingView, state == .live, model.account.state == .signedIn {
+            return coverage + " · " + L10n.text("已连接") + " · " + L10n.text("账号已登录，可在「自选」页导入自选表")
+        }
+        // Tencent and Longbridge are only asked once a source ahead of them lacks a live price.
+        let waiting = source == .tradingView ? L10n.text("连接中") : L10n.text("待命")
+        return coverage + " · " + (state == .live ? L10n.text("已连接") : state == .connecting ? waiting : L10n.text("连不上"))
+    }
+
+    private func tvSignIn() {
+        tvError = nil
+        tvSignInTask = Task {
+            do {
+                try await model.account.signIn()
+                try await model.account.refreshLists()
+            } catch is CancellationError {
+            } catch AccountError.cancelled {
+            } catch {
+                tvError = error.localizedDescription
+            }
+        }
+    }
+
+    private func tvSignOut() {
+        model.account.signOut()
+        UserDefaults.standard.removeObject(forKey: TradingViewPane.followedKey)
+        tvError = nil
+    }
+
+    private func signIn() {
+        signInError = nil
+        signInTask = Task {
+            do {
+                try await model.longbridge.signIn()
+                model.preferences.useFirst(.longbridge)
+            } catch is CancellationError {
+            } catch AccountError.cancelled {
+            } catch {
+                signInError = LongbridgeAccount.describe(error)
+            }
+        }
+    }
+}
+
+extension DataSource {
+    var title: String {
+        switch self {
+        case .tradingView: "TradingView"
+        case .tencent: L10n.text("腾讯")
+        case .longbridge: L10n.text("长桥")
+        }
+    }
+}
+
+/// Each source's own app icon (TradingView, 腾讯自选股, Longbridge), bundled in `SourceIcons`;
+/// a plain glyph when running unbundled from the build directory.
+private struct SourceIcon: View {
+    let source: DataSource
+    let size: CGFloat
+
+    var body: some View {
+        if let url = Bundle.main.url(forResource: source.rawValue, withExtension: "png", subdirectory: "SourceIcons"),
+           let image = NSImage(contentsOf: url) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size, height: size)
+                .clipShape(.rect(cornerRadius: size * 0.225, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)
+                }
+                .accessibilityHidden(true)
+        } else {
+            SquircleIcon(symbol: "chart.xyaxis.line", colors: SettingsPane.sources.colors, size: size)
+        }
+    }
+}
+
+/// 网络: no proxy of its own (the system's), or a manual HTTP / SOCKS5 one applied with 应用.
+private struct ProxySection: View {
+    @Environment(AppModel.self) private var model
+    @State private var kind: Proxy.Kind?
+    @State private var host = ""
+    @State private var port = ""
+
+    var body: some View {
+        let saved = model.preferences.proxy
+        SettingsSection(title: L10n.text("网络"), subtitle: L10n.text("连不上行情、图表或图标时，可以让 Koban 经代理访问。")) {
+            SettingsCard {
+                SettingRow(title: L10n.text("代理")) {
+                    CapsulePicker(options: [(nil, L10n.text("系统"), nil), (.http, "HTTP", nil), (.socks5, "SOCKS5", nil)], selection: $kind)
+                }
+                if kind != nil {
+                    SettingRow(title: L10n.text("地址与端口"), subtitle: L10n.text("例如 Clash 的 127.0.0.1 和 7890。")) {
+                        HStack(spacing: 6) {
+                            TextField(L10n.text("地址"), text: $host, prompt: Text("127.0.0.1"))
+                                .capsuleField(width: 110)
+                                .onSubmit(apply)
+                            TextField(L10n.text("端口"), text: $port, prompt: Text("7890"))
+                                .capsuleField(width: 56)
+                                .onSubmit(apply)
+                            PillButton(title: L10n.text("应用"), prominent: true, action: apply)
+                                .fixedSize()
+                                .disabled(draft?.isValid != true || draft == saved)
+                        }
+                    }
+                }
+                ToggleRow(
+                    title: L10n.text("图标总是走备用源"),
+                    subtitle: L10n.text("TradingView 的图标服务器打不开时打开：图标直接经 images.weserv.nl 转发，不再先等原地址超时。"),
+                    isOn: Bindable(model.preferences).logosViaMirror
+                )
+            }
+            Footnote(text: saved.map { L10n.format("正在经 %@ 代理 %@:%d 连接。", $0.kind == .http ? "HTTP" : "SOCKS5", $0.host, $0.port) }
+                ?? L10n.text("跟随系统设置里的代理。"))
+        }
+        .onAppear {
+            kind = saved?.kind
+            host = saved?.host ?? ""
+            port = saved.map { String($0.port) } ?? ""
+        }
+        .onChange(of: kind) { _, kind in
+            if kind == nil { model.preferences.proxy = nil } else { apply() }
+        }
+    }
+
+    private var draft: Proxy? {
+        kind.map { Proxy(kind: $0, host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 0) }
+    }
+
+    private func apply() {
+        guard let draft, draft.isValid, draft != model.preferences.proxy else { return }
+        model.preferences.proxy = draft
     }
 }
 
@@ -331,8 +584,20 @@ struct PanelPane: View {
             }
             SettingsSection(title: L10n.text("走势图")) {
                 SettingsCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.text("显示的走势区间"))
+                                .font(.system(size: 13))
+                            Text(L10n.text("走势图上方可切换的区间，至少保留一个。"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        ChipToggles(options: ChartRange.allCases.map { ($0, $0.title) }, selection: $preferences.chartRanges)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     SettingRow(title: L10n.text("默认走势区间")) {
-                        PopUpValue(options: ChartRange.allCases.map { ($0, $0.title) }, selection: $preferences.defaultRange)
+                        PopUpValue(options: preferences.chartRanges.map { ($0, $0.title) }, selection: $preferences.defaultRange)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         Text(L10n.text("图表样式"))
@@ -558,10 +823,13 @@ struct WatchlistPane: View {
                 }
             }
 
-            SettingsCard {
-                SettingRow(title: L10n.text("从 TradingView 导入"), subtitle: importMessage ?? L10n.text("导入 TradingView 导出的自选表（.txt）。")) {
-                    PillButton(title: L10n.text("选择文件…")) { importing = true }
+            SettingsSection(title: L10n.text("从 TradingView 导入")) {
+                SettingsCard {
+                    SettingRow(title: L10n.text("自选表文件"), subtitle: importMessage ?? L10n.text("导入 TradingView 导出的自选表（.txt）。")) {
+                        PillButton(title: L10n.text("选择文件…")) { importing = true }
+                    }
                 }
+                TradingViewPane()
             }
         }
         .task(id: query) {
@@ -569,7 +837,8 @@ struct WatchlistPane: View {
             guard !text.isEmpty else { results = []; return }
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            results = (try? await model.market.search(text)) ?? []
+            let found = try? await model.market.search(text)
+            results = found.map { $0.assets.isEmpty ? $0.derivatives : $0.assets } ?? []
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .text]) { result in
             guard case .success(let url) = result else { return }

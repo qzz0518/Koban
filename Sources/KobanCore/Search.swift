@@ -49,14 +49,16 @@ enum Search {
 
     private static let decoder = JSONDecoder()
 
+    /// TradingView types folded away under the main hits: a name like 小米 or 腾讯 matches dozens.
+    static let foldedTypes: Set<String> = ["warrant", "structured", "bond"]
+
     /// Search results as assets, best match first, one per symbol id.
-    static func assets(from data: Data) throws -> [Asset] {
+    static func results(from data: Data) throws -> SearchResults {
         guard let decoded = try? decoder.decode(Response.self, from: data) else {
             throw MarketError.server("unexpected search response")
         }
         var seen = Set<String>(minimumCapacity: decoded.symbols.count)
-        var assets: [Asset] = []
-        assets.reserveCapacity(decoded.symbols.count)
+        var results = SearchResults()
         for result in decoded.symbols {
             guard var ticker = result.symbol,
                   let source = result.prefix ?? result.source_id ?? result.exchange
@@ -67,7 +69,7 @@ enum Search {
             }
             let id = "\(source):\(ticker)"
             guard seen.insert(id).inserted else { continue }
-            assets.append(Asset(
+            let asset = Asset(
                 id: id,
                 ticker: ticker,
                 name: result.description ?? ticker,
@@ -79,10 +81,46 @@ enum Search {
                     base: result.baseCurrencyLogoid,
                     quote: result.currencyLogoid
                 )
-            ))
+            )
+            if foldedTypes.contains(result.type ?? "") { results.derivatives.append(asset) } else { results.assets.append(asset) }
         }
-        return assets
+        return results
     }
+
+    /// Several sources' results as one: the first source's order, then what the others add; one row
+    /// per id. A later source fills in a missing logo and, with `chineseNames`, a Chinese name.
+    static func merge(_ lists: [SearchResults], chineseNames: Bool) -> SearchResults {
+        var rows: [(asset: Asset, folded: Bool)] = [], index: [String: Int] = [:]
+        for list in lists {
+            for (asset, folded) in list.assets.map({ ($0, false) }) + list.derivatives.map({ ($0, true) }) {
+                guard let at = index[asset.id] else {
+                    index[asset.id] = rows.count
+                    rows.append((asset, folded))
+                    continue
+                }
+                if chineseNames, asset.name.containsChinese, !rows[at].asset.name.containsChinese { rows[at].asset.name = asset.name }
+                if rows[at].asset.logos.isEmpty { rows[at].asset.logos = asset.logos }
+            }
+        }
+        return SearchResults(assets: rows.filter { !$0.folded }.map(\.asset), derivatives: rows.filter(\.folded).map(\.asset))
+    }
+}
+
+/// One search: the main hits, and warrants, CBBCs, structured products and bonds folded under them.
+public struct SearchResults: Equatable, Sendable {
+    public var assets: [Asset] = []
+    public var derivatives: [Asset] = []
+
+    public init(assets: [Asset] = [], derivatives: [Asset] = []) {
+        self.assets = assets
+        self.derivatives = derivatives
+    }
+
+    public var isEmpty: Bool { assets.isEmpty && derivatives.isEmpty }
+}
+
+extension String {
+    var containsChinese: Bool { unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } }
 }
 
 /// Why a market request failed. The interface decides how to word it.

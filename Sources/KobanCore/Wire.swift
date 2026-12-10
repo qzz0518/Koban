@@ -357,7 +357,8 @@ enum Wire {
         switch value {
         case "pre_market": .pre
         case "post_market": .post
-        case "out_of_session": .closed
+        // US equities report "night" during 20:00–04:00 ET; the overnight price comes from the `BOATS:` shadow.
+        case "out_of_session", "night": .closed
         default: .regular
         }
     }

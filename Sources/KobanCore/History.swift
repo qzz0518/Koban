@@ -12,6 +12,8 @@ enum History {
 
     static func plan(_ range: ChartRange) -> (resolution: String, count: Int) {
         switch range {
+        case .hour: ("1", 120)       // 60 one-minute bars, with room for gaps
+        case .fourHours: ("1", 300)  // 240 one-minute bars
         case .day: ("5", 300)        // 288 five-minute bars make 24 hours
         case .week: ("30", 400)      // 336 half-hour bars make 7 days
         case .month: ("120", 400)    // 372 two-hour bars make 31 days
@@ -98,6 +100,9 @@ enum History {
         let cutoff: Date
         let inclusive: Bool
         switch range {
+        case .hour, .fourHours:
+            cutoff = last.addingTimeInterval(range == .hour ? -3600 : -4 * 3600)
+            inclusive = false
         case .day where symbol.aroundTheClock:
             cutoff = last.addingTimeInterval(-24 * 3600)
             inclusive = false

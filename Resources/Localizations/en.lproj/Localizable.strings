@@ -19,6 +19,8 @@
 "搜索" = "Search";
 "搜索股票、汇率、加密货币…" = "Search stocks, currencies, crypto…";
 "正在搜索…" = "Searching…";
+"资产类别" = "Asset class";
+"另有 %d 个权证、牛熊证、债券等" = "%d more: warrants, CBBCs, bonds and the like";
 "搜索失败" = "Search failed";
 "没有找到“%@”" = "No results for “%@”";
 "试试代码（如 AAPL、USDJPY）或英文名称。" = "Try a symbol (like AAPL or USDJPY) or an English name.";
@@ -62,6 +64,8 @@
 "其他" = "Other";
 
 /* Chart */
+"1小时" = "1H";
+"4小时" = "4H";
 "1日" = "1D";
 "1周" = "1W";
 "1月" = "1M";
@@ -99,7 +103,47 @@
 "红涨绿跌" = "Red up, green down";
 "自动检查更新" = "Check for updates automatically";
 "这个版本没有配置更新源，正式版会自动检查更新。" = "This build has no update feed. Release builds check for updates on their own.";
-"行情来自 TradingView 的公开接口，部分交易所为延迟行情；Koban 与 TradingView 无关联。" = "Prices come from TradingView’s public feed; some exchanges are delayed. Koban isn’t affiliated with TradingView.";
+"数据源" = "Data sources";
+"取价顺序" = "Price order";
+"退出 TradingView 账号？" = "Sign out of TradingView?";
+"行情照常来自 TradingView，已加入 Koban 的资产也会保留。" = "Prices keep coming from TradingView, and assets already in Koban stay where they are.";
+"登录账号…" = "Sign in…";
+"可选：登录后可以在「自选」页导入你的 TradingView 自选表。行情不需要登录。" = "Optional: once signed in, import your TradingView watchlists in Watchlist. Prices need no sign-in.";
+"账号已登录，可在「自选」页导入自选表" = "signed in; import watchlists in Watchlist";
+"正在为 %d 只股票提供价格" = "pricing %d stocks";
+"腾讯和长桥不标明延迟，只开它们时延迟行情不会标出。腾讯没有加密货币，日股、金价和多数外汇没有走势图；长桥需要开通 OpenAPI，Koban 只读取行情，不读取账户和交易。搜索总是查腾讯，TradingView 连着时也一起查。Koban 与 TradingView、腾讯、长桥均无关联。" = "Tencent and Longbridge don't say when prices are delayed, so with only them on, delays aren't marked. Tencent has no crypto, and no charts for Japanese stocks, gold or most currencies; Longbridge needs OpenAPI access, and Koban reads quotes only, never your account or trades. Search always asks Tencent, and TradingView too while it's connected. Koban isn't affiliated with TradingView, Tencent or Longbridge.";
+"股票、外汇、金价，不用登录" = "Stocks, currencies, gold; no sign-in";
+"美股、港股、A 股，用长桥证券账号登录" = "US, Hong Kong and A-share stocks; sign in with a Longbridge account";
+"登录…" = "Sign in…";
+"自选表文件" = "Watchlist file";
+"每个品种按顺序取第一个有实时价的数据源，没有就往下找，走势图也一样。只开一个就只用它。拖动可调整顺序。" = "Each asset takes its price from the first source in this order that has it live, and moves down the list if not; charts work the same way. Turn on just one to use only that one. Drag to reorder.";
+"全部品种，部分交易所延迟" = "Everything; some exchanges delayed";
+"连接中" = "connecting";
+"连不上" = "unreachable";
+"待命" = "standing by";
+"腾讯" = "Tencent";
+"退出登录" = "Sign out";
+"长桥" = "Longbridge";
+"长桥返回了错误：%@" = "Longbridge returned an error: %@";
+"长桥登录已失效，请重新登录。" = "Your Longbridge sign-in has expired. Sign in again.";
+"等待长桥登录超时，请重试。" = "Longbridge sign-in timed out. Try again.";
+"长桥登录已取消。" = "Longbridge sign-in was cancelled.";
+"长桥拒绝了登录凭证：%@" = "Longbridge refused the sign-in: %@";
+"长桥请求太频繁，稍后自动重试。" = "Too many requests to Longbridge; Koban will retry shortly.";
+"网络" = "Network";
+"连不上行情、图表或图标时，可以让 Koban 经代理访问。" = "If quotes, charts or logos won't load, Koban can connect through a proxy.";
+"代理" = "Proxy";
+"图标总是走备用源" = "Always load logos from the mirror";
+"TradingView 的图标服务器打不开时打开：图标直接经 images.weserv.nl 转发，不再先等原地址超时。" = "Turn on if TradingView's logo server is blocked: logos come straight through images.weserv.nl instead of waiting for the original to time out.";
+"图标" = "Logos";
+"系统" = "System";
+"地址与端口" = "Host and port";
+"例如 Clash 的 127.0.0.1 和 7890。" = "For Clash, for example, 127.0.0.1 and 7890.";
+"地址" = "Host";
+"端口" = "Port";
+"应用" = "Apply";
+"正在经 %@ 代理 %@:%d 连接。" = "Connecting through the %@ proxy at %@:%d.";
+"跟随系统设置里的代理。" = "Uses the proxy in System Settings.";
 
 /* Settings: menu bar */
 "浅色状态栏预览" = "Light menu bar preview";
@@ -201,7 +245,7 @@
 "面板打开时，迷你走势图和图表最多多久重新读取一次。" = "While the panel is open, how often sparklines and charts reload at most.";
 "显示" = "Display";
 "显示盘前盘后与夜盘价格" = "Show extended & overnight prices";
-"美股在盘前、盘后和夜盘时段显示实时价格与涨跌，并同步到 1 日走势图。" = "Shows live pre-market, after-hours and overnight US stock prices, changes and 1-day charts.";
+"美股在盘前、盘后和夜盘时段显示实时价格与涨跌，并同步到 1 日及更短的走势图。" = "Shows live pre-market, after-hours and overnight US stock prices, changes, and intraday charts of a day or less.";
 "显示盘前盘后与延迟标记" = "Show session and delay badges";
 "在行情旁标出 已收盘、盘前、盘后、夜盘 和 延迟 N 分钟。" = "Marks closed, pre-market, after-hours, overnight and delayed quotes next to prices.";
 "双行" = "Two lines";
@@ -228,6 +272,8 @@
 "氛围微光" = "Ambient glow";
 "面板顶部随自选的涨跌泛起一层很淡的光。" = "A faint glow at the top of the panel follows how your watchlist is doing.";
 "走势图" = "Charts";
+"显示的走势区间" = "Chart ranges";
+"走势图上方可切换的区间，至少保留一个。" = "The ranges you can switch between above the chart. Keep at least one.";
 "默认走势区间" = "Default range";
 "图表样式" = "Chart style";
 "面积线" = "Area";

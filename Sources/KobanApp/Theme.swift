@@ -956,6 +956,8 @@ extension Asset.Kind {
 extension ChartRange {
     var title: String {
         switch self {
+        case .hour: L10n.text("1小时")
+        case .fourHours: L10n.text("4小时")
         case .day: L10n.text("1日")
         case .week: L10n.text("1周")
         case .month: L10n.text("1月")

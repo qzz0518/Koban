@@ -60,17 +60,40 @@ final class LogoStore {
         inFlight.insert(id)
         entries[id] = .loading
         slot(for: id).entry = .loading
-        let request = URLRequest(url: Logo.url(id), cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 20)
-        if let (data, response) = try? await URLSession.shared.data(for: request),
-           (response as? HTTPURLResponse)?.statusCode == 200,
-           let (nsImage, cgImage) = Self.rasterize(data: data, pixelSize: 96) {
-            entries[id] = .image(nsImage, cgImage)
-            slot(for: id).entry = .image(nsImage, cgImage)
-        } else {
-            entries[id] = .missing
-            slot(for: id).entry = .missing
+        var image: (NSImage, CGImage)?, cdnFailed = false
+        if !mirrorOnly, !cdnUnreachable {
+            do { image = try await Self.fetch(Logo.url(id), timeout: 8) } catch { cdnFailed = true }
+        }
+        if image == nil {
+            image = try? await Self.fetch(Logo.mirrorURL(id), timeout: 20)
+            // Only a CDN failure the mirror survived means the CDN is blocked; a dead network fails both.
+            if cdnFailed, image != nil { cdnUnreachable = true }
         }
         inFlight.remove(id)
+        let entry: Entry = image.map { .image($0.0, $0.1) } ?? .missing
+        entries[id] = entry
+        slot(for: id).entry = entry
+    }
+
+    /// Set once TradingView's logo CDN fails at the network level (some networks block it);
+    /// later logos then go straight to the mirror instead of waiting out the timeout each.
+    private var cdnUnreachable = false
+
+    /// 图标总是走备用源: skip TradingView's CDN entirely. Turning it on retries the logos that failed.
+    var mirrorOnly = false {
+        didSet {
+            guard mirrorOnly, !oldValue else { return }
+            for (id, entry) in entries {
+                if case .missing = entry { entries[id] = nil; prefetch(id) }
+            }
+        }
+    }
+
+    private static func fetch(_ url: URL, timeout: TimeInterval) async throws -> (NSImage, CGImage)? {
+        let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: timeout)
+        let (data, response) = try await HTTP.session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return rasterize(data: data, pixelSize: 96)
     }
 
     /// Triggers an async fetch if `id` has not been requested yet.
@@ -280,7 +303,8 @@ private struct CachedLogoBadge: View {
             }
         }
         .frame(width: size, height: size)
-        .task(id: baseID) { if let baseID { await store.load(baseID) } }
-        .task(id: quoteID) { if let quoteID { await store.load(quoteID) } }
+        // Unstructured fetch: a badge that disappears must not cancel the download and mark the logo missing.
+        .task(id: baseID) { if let baseID { store.prefetch(baseID) } }
+        .task(id: quoteID) { if let quoteID { store.prefetch(quoteID) } }
     }
 }

@@ -116,6 +116,9 @@ private func bars(from start: Date, every step: TimeInterval, count: Int) -> [Ca
 @Test func longerRangesCountBackFromTheLastBar() {
     let start = Date(timeIntervalSince1970: 1_700_000_000)
     let symbol = History.Symbol(timeZone: .gmt, aroundTheClock: true)
+    let minutes = bars(from: start, every: 60, count: 300)
+    #expect(History.trim(minutes, range: .hour, symbol: symbol).count == 60)
+    #expect(History.trim(minutes, range: .fourHours, symbol: symbol).count == 240)
     let halfHours = bars(from: start, every: 1800, count: 400)
     #expect(History.trim(halfHours, range: .week, symbol: symbol).count == 336)
     let daily = bars(from: start, every: 86_400, count: 400)
@@ -154,13 +157,13 @@ private func bars(from start: Date, every step: TimeInterval, count: Int) -> [Ca
       {"description": "no symbol"}
     ]}
     """
-    let assets = try Search.assets(from: Data(json.utf8))
+    let assets = try Search.results(from: Data(json.utf8)).assets
     #expect(assets.map(\.id) == ["SSE:600519", "BITSTAMP:BTCUSD", "COMEX:GC1!", "FX_IDC:USDJPY"])
     #expect(assets[0].name == "贵州茅台" && assets[0].logos == ["moutai"])
     #expect(assets[1].kind == .crypto && assets[1].exchange == "Bitstamp" && assets[1].logos.count == 2)
     #expect(assets[2].kind == .futures && assets[2].ticker == "GC1!")
     #expect(assets[3].label == "USD/JPY" && assets[3].logos == ["country/US", "country/JP"])
-    #expect(throws: MarketError.self) { try Search.assets(from: Data("[]".utf8)) }
+    #expect(throws: MarketError.self) { try Search.results(from: Data("[]".utf8)) }
 }
 
 @Test func searchQueriesKeepPlusAndAmpersand() throws {
@@ -313,6 +316,20 @@ private func bars(from start: Date, every step: TimeInterval, count: Int) -> [Ca
     // Disabled night merging suppresses overnight completely.
     let disabledNight = try #require(main.makeQuote(night: boats, allowNight: false))
     #expect(disabledNight.session == .closed && disabledNight.extended == nil)
+}
+
+/// Captured 2026-12-10 03:11 ET: during the overnight session TradingView reports `"night"`, not `out_of_session`.
+@Test func liveNightSessionMergesBoatsShadow() throws {
+    let mainMsg = #"{"m":"qsd","p":["qs_koban",{"n":"NASDAQ:AAPL","s":"ok","v":{"rch":null,"rchp":null,"rtc_time":null,"rtc":null,"lp":352.27,"prev_close_price":354.05,"ch":-1.78,"chp":-0.5,"current_session":"night","lp_time":1796864395,"update_mode":"streaming","subsessions":[{"id":"night","session":"2000-0400"},{"id":"24h","session":"2000-2000"},{"id":"regular","session":"0930-1600"},{"id":"extended","session":"0400-2000"}]}}]}"#
+    let boatsMsg = #"{"m":"qsd","p":["qs_koban",{"n":"BOATS:AAPL","s":"ok","v":{"lp":347.73,"prev_close_price":352.67,"ch":-4.94,"chp":-1.4,"current_session":"market","lp_time":1796890270,"update_mode":"streaming","subsessions":[{"id":"regular","session":"2000-0400"}]}}]}"#
+    var main = Wire.QuoteState(), boats = Wire.QuoteState()
+    if case .qsd(_, _, _, let delta, _) = try #require(Wire.decodeMessage(mainMsg[...], quoteSession: "qs_koban")) { main.apply(delta) }
+    if case .qsd(_, _, _, let delta, _) = try #require(Wire.decodeMessage(boatsMsg[...], quoteSession: "qs_koban")) { boats.apply(delta) }
+    #expect(main.supportsNight)
+    let quote = try #require(main.makeQuote(night: boats))
+    #expect(quote.session == .overnight && quote.price == 352.27)
+    #expect(quote.extended?.price == 347.73 && quote.extended?.session == .overnight)
+    #expect(main.makeQuote(night: boats, allowNight: false)?.session == .closed)
 }
 
 @Test func symbolSpecEncodesSessionModesAnd24hAroundTheClock() {

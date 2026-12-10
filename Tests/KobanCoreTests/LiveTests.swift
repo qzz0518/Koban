@@ -65,10 +65,10 @@ struct LiveSmoke {
         #expect(Date().timeIntervalSince(cachedStart) < 0.05, "second request should come from the cache")
         await #expect(throws: MarketError.self) { try await market.candles(for: "FOO:NOSUCHTHING", range: .day) }
 
-        let moutai = try await market.search("茅台")
+        let moutai = try await market.search("茅台").assets
         print("search 茅台: \(moutai.prefix(3).map { "\($0.id) \($0.name) [\($0.kind)]" })")
         #expect(moutai.contains { $0.id == "SSE:600519" })
-        let gold = try await market.search("gold futures")
+        let gold = try await market.search("gold futures").assets
         print("search gold futures: \(gold.prefix(3).map { "\($0.id) \($0.name) [\($0.kind)] logos=\($0.logos)" })")
         #expect(!gold.isEmpty)
 
@@ -96,6 +96,52 @@ struct LiveSmoke {
         print("socket states: \(states), opens: \(opens)")
         #expect(opens == 2)
         #expect(states == [.connecting, .live, .connecting, .live])
+    }
+
+    /// Quotes, search and a logo through a manual proxy. Run it alone, since the proxy is process-wide:
+    ///
+    ///     KOBAN_LIVE=1 KOBAN_PROXY=socks5://127.0.0.1:1080 swift test --filter LiveSmoke/proxy
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KOBAN_PROXY"] != nil))
+    func proxyCarriesQuotesSearchAndLogos() async throws {
+        let url = try #require(ProcessInfo.processInfo.environment["KOBAN_PROXY"].flatMap(URL.init(string:)))
+        HTTP.use(Proxy(kind: url.scheme == "socks5" ? .socks5 : .http, host: try #require(url.host), port: try #require(url.port)))
+        defer { HTTP.use(nil) }
+        market.track(["BINANCE:BTCUSDT"])
+        try await waitFor(20) { market.quotes["BINANCE:BTCUSDT"] != nil }
+        #expect(market.quotes["BINANCE:BTCUSDT"] != nil)
+        #expect(try await !market.search("AAPL").isEmpty)
+        let (_, response) = try await HTTP.session.data(for: URLRequest(url: Logo.url("nvidia"), cachePolicy: .reloadIgnoringLocalCacheData))
+        #expect((response as? HTTPURLResponse)?.statusCode == 200)
+    }
+
+    /// Tencent standing in for TradingView: run it once with Tencent as the only source, and once with
+    /// TradingView first behind a proxy that refuses tradingview.com (`KOBAN_PROXY=http://…` plus
+    /// `KOBAN_BLOCKED=1`), which is what a blocked network looks like to Koban.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KOBAN_TENCENT"] == "1"))
+    func tencentPricesChartsAndSearchWithoutTradingView() async throws {
+        let env = ProcessInfo.processInfo.environment
+        if let proxy = env["KOBAN_PROXY"].flatMap(URL.init(string:)) {
+            HTTP.use(Proxy(kind: proxy.scheme == "socks5" ? .socks5 : .http, host: try #require(proxy.host), port: try #require(proxy.port)))
+        }
+        defer { HTTP.use(nil) }
+        market.sources = env["KOBAN_BLOCKED"] == "1" ? [.tradingView, .tencent] : [.tencent]
+        let symbols: Set = ["NASDAQ:AAPL", "HKEX:700", "FX_IDC:USDJPY", "FX_IDC:USDEUR", "TVC:GOLD", "BINANCE:BTCUSDT"]
+        market.track(symbols)
+        try await waitFor(25) { symbols.subtracting(["BINANCE:BTCUSDT"]).allSatisfy { market.quotes[$0] != nil } }
+        for symbol in symbols.sorted() {
+            let quote = market.quotes[symbol]
+            print("tencent \(symbol): \(quote.map { "\($0.price) \(PriceText.percent($0.changePercent)) session=\($0.session) ext=\($0.extended.map { "\($0.price) \($0.session)" } ?? "-")" } ?? "none")")
+        }
+        #expect(symbols.subtracting(["BINANCE:BTCUSDT"]).allSatisfy { market.quotes[$0] != nil })
+        #expect(market.quotes["BINANCE:BTCUSDT"] == nil)
+        #expect(market.connection != .live && market.feedState == .live)
+        let day = try await market.candles(for: "NASDAQ:AAPL", range: .day)
+        let year = try await market.candles(for: "HKEX:700", range: .year)
+        print("tencent candles AAPL day \(day.count), 700 year \(year.count)")
+        #expect(day.count > 10 && year.count > 100)
+        let found = try await market.search("腾讯").assets
+        print("tencent search 腾讯: \(found.prefix(3).map(\.id))")
+        #expect(found.contains { $0.id == "HKEX:700" })
     }
 
     /// The sign-in up to the point where a browser would open: discovery,

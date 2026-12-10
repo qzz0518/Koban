@@ -29,7 +29,8 @@ struct SpotlightCard: View {
             LiveHero(assetID: asset.id, range: range, scrub: scrub, model: model)
                 .frame(maxWidth: .infinity)
                 .fixedSize(horizontal: false, vertical: true)
-            RangeCapsule(selection: $range)
+            SegmentCapsule(values: model.preferences.chartRanges, title: \.title, selection: $range)
+                .accessibilityLabel(L10n.text("时间范围"))
             Group {
                 switch state {
                 case .loading:
@@ -65,6 +66,9 @@ struct SpotlightCard: View {
             await model.loadChart(asset.id, range)
         }
         .onAppear { range = model.debug.range ?? model.preferences.defaultRange }
+        .onChange(of: model.preferences.chartRanges) { _, ranges in
+            if !ranges.contains(range) { range = model.preferences.defaultRange }
+        }
     }
 
     private func reload() {
@@ -306,7 +310,7 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
 
         let caption: String?
         if let hover {
-            let style: Date.FormatStyle = range == .day
+            let style: Date.FormatStyle = range.isIntraday
                 ? .dateTime.hour().minute()
                 : range == .week ? .dateTime.month().day().hour().minute() : .dateTime.year().month().day()
             caption = hover.time.formatted(style)
@@ -394,20 +398,25 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
 // MARK: Range Capsule
 
 /// The neutral range capsule: the selected range sits on a raised pill, no accent colour.
-private struct RangeCapsule: View {
-    @Binding var selection: ChartRange
+/// A row of choices in a capsule, the chosen one raised: chart ranges, search filters.
+struct SegmentCapsule<Value: Hashable>: View {
+    let values: [Value]
+    let title: (Value) -> String
+    @Binding var selection: Value
     @Namespace private var namespace
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(ChartRange.allCases, id: \.self) { range in
-                let selected = range == selection
+            ForEach(values, id: \.self) { value in
+                let selected = value == selection
                 Button {
-                    withAnimation(Motion.spring) { selection = range }
+                    withAnimation(Motion.spring) { selection = value }
                 } label: {
-                    Text(range.title)
+                    Text(title(value))
                         .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(selected ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 24)
@@ -428,7 +437,6 @@ private struct RangeCapsule: View {
         .padding(2)
         .background(.primary.opacity(0.06), in: .capsule)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(L10n.text("时间范围"))
     }
 }
 
@@ -1027,7 +1035,10 @@ private final class NativePriceChartNSView: NSView, LiveRefreshable {
         trend = Trend(redUp: redUp)
         previousClose = range == .day ? display?.reference : nil
 
-        if let price = display?.price, !displayCandles.isEmpty {
+        // A chart without extended hours (Tencent's US minutes) would grow a spike to the pre-market price.
+        let chartMissesPrice = display?.isExtended == true
+            && (displayCandles.last?.time ?? .distantFuture) < (quote?.extended?.time ?? .distantPast).addingTimeInterval(-1800)
+        if let price = display?.price, !displayCandles.isEmpty, !chartMissesPrice {
             let last = displayCandles.count - 1
             displayCandles[last].close = price
             if price > displayCandles[last].high { displayCandles[last].high = price }
@@ -1378,7 +1389,7 @@ private final class NativePriceChartNSView: NSView, LiveRefreshable {
 
     private func xAxisFormat() -> Date.FormatStyle {
         switch range {
-        case .day: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+        case .hour, .fourHours, .day: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
         case .week, .month, .quarter: .dateTime.month(.defaultDigits).day()
         case .year, .all: .dateTime.year().month(.defaultDigits)
         }

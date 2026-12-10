@@ -79,6 +79,19 @@ public enum Logo {
     public static func url(_ id: String) -> URL {
         URL(string: "https://s3-symbol-logo.tradingview.com/\(id).svg")!
     }
+
+    /// The same logo through the images.weserv.nl image proxy, as a 96 px PNG,
+    /// for networks that block TradingView's logo CDN.
+    public static func mirrorURL(_ id: String) -> URL {
+        var components = URLComponents(string: "https://images.weserv.nl/")!
+        components.queryItems = [
+            URLQueryItem(name: "url", value: "s3-symbol-logo.tradingview.com/\(id).svg"),
+            URLQueryItem(name: "output", value: "png"),
+            URLQueryItem(name: "w", value: "96"),
+            URLQueryItem(name: "h", value: "96"),
+        ]
+        return components.url!
+    }
 }
 
 public struct Quote: Equatable, Sendable {
@@ -192,7 +205,10 @@ public struct Candle: Equatable, Sendable {
 }
 
 public enum ChartRange: String, CaseIterable, Codable, Sendable {
-    case day, week, month, quarter, year, all
+    case hour, fourHours, day, week, month, quarter, year, all
+
+    /// Minute bars that follow the live session, extended hours included.
+    public var isIntraday: Bool { self == .hour || self == .fourHours || self == .day }
 }
 
 public enum PriceText {

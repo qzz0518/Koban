@@ -5,12 +5,14 @@
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 	<!-- Outgoing: TradingView's market data (WebSocket, symbol search,
-	     logos), the optional TradingView account (OAuth and MCP), and
-	     Sparkle's update feed. -->
+	     logos, or logos through the images.weserv.nl mirror), the optional
+	     TradingView account (OAuth and MCP), optional Tencent quote pages,
+	     optional Longbridge prices
+	     (OAuth and quotes), a user-set proxy, and Sparkle's update feed. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<!-- Incoming: only the one-shot OAuth callback for the optional
-	     TradingView sign-in. It listens on 127.0.0.1 alone, for one request,
+	     TradingView or Longbridge sign-in. It listens on 127.0.0.1 alone, for one request,
 	     and stops (RFC 8252 loopback redirect). -->
 	<key>com.apple.security.network.server</key>
 	<true/>

@@ -161,7 +161,7 @@ struct SettingsRoot: View {
         case .appearance: AppearancePane()
         case .watchlist: WatchlistPane()
         case .converter: ConverterPane()
-        case .tradingview: TradingViewPane()
+        case .sources: SourcesPane()
         case .about: AboutPane()
         }
     }
@@ -278,7 +278,7 @@ private struct SidebarRow: View {
 
 extension SettingsPane {
     /// Sidebar groups, separated by extra space.
-    static let groups: [[SettingsPane]] = [[.general, .market], [.menubar, .panel, .appearance], [.watchlist, .converter, .tradingview], [.about]]
+    static let groups: [[SettingsPane]] = [[.general, .market, .sources], [.menubar, .panel, .appearance], [.watchlist, .converter], [.about]]
 
     var title: String {
         switch self {
@@ -289,7 +289,7 @@ extension SettingsPane {
         case .appearance: L10n.text("外观")
         case .watchlist: L10n.text("自选")
         case .converter: L10n.text("换算")
-        case .tradingview: "TradingView"
+        case .sources: L10n.text("数据源")
         case .about: L10n.text("关于")
         }
     }
@@ -303,7 +303,7 @@ extension SettingsPane {
         case .appearance: "paintpalette.fill"
         case .watchlist: "star.fill"
         case .converter: "arrow.left.arrow.right"
-        case .tradingview: "link"
+        case .sources: "antenna.radiowaves.left.and.right"
         case .about: "info"
         }
     }
@@ -318,7 +318,7 @@ extension SettingsPane {
         case .appearance: return [c(0xFF8A5C), c(0xC94BE0)]
         case .watchlist: return [c(0xFFD15A), c(0xE39B12)]
         case .converter: return [c(0x3FD2C7), c(0x108F97)]
-        case .tradingview: return [c(0x5A6474), c(0x2C333E)]
+        case .sources: return [c(0x5A6474), c(0x2C333E)]
         case .about: return [c(0xB4B8BF), c(0x7C818A)]
         }
     }
@@ -331,9 +331,9 @@ extension SettingsPane {
         case .menubar: [L10n.text("排列"), L10n.text("轮播"), L10n.text("双行"), L10n.text("单色"), L10n.text("固定")]
         case .panel: [L10n.text("换算托盘"), L10n.text("密度"), L10n.text("蜡烛图"), L10n.text("微光")]
         case .appearance: [L10n.text("颜色方案"), L10n.text("深色"), L10n.text("浅色"), L10n.text("涨跌颜色"), L10n.text("价格精度")]
-        case .watchlist: [L10n.text("导入"), L10n.text("搜索")]
+        case .watchlist: [L10n.text("导入"), L10n.text("搜索"), "TradingView", L10n.text("账号"), L10n.text("同步")]
         case .converter: [L10n.text("货币"), L10n.text("默认金额")]
-        case .tradingview: [L10n.text("账号"), L10n.text("同步")]
+        case .sources: ["TradingView", L10n.text("腾讯"), L10n.text("长桥"), "Longbridge", L10n.text("连接"), L10n.text("代理"), L10n.text("网络"), L10n.text("图标")]
         case .about: [L10n.text("版本"), L10n.text("许可证")]
         }
     }
