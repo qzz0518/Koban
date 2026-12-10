@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="Resources/Screenshots/settings.png" width="820" alt="Settings: color scheme, up/down colors, panel layout and chart style" />
+  <img src="Resources/Screenshots/settings.png" width="820" alt="Settings: the data sources in price order, and the panel's layout and chart options" />
 </p>
 
 ## Features

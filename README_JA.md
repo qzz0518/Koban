@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="Resources/Screenshots/settings.png" width="820" alt="設定：配色、騰落の色、パネルのレイアウト、チャートのスタイル" />
+  <img src="Resources/Screenshots/settings.png" width="820" alt="設定：価格の取得順に並ぶデータソースと、パネルのレイアウトやチャートのオプション" />
 </p>
 
 ## 機能

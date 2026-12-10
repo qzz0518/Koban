@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="Resources/Screenshots/settings.png" width="820" alt="设置：颜色方案、涨跌颜色、面板布局和图表样式" />
+  <img src="Resources/Screenshots/settings.png" width="820" alt="设置：按取价顺序排列的数据源，以及面板布局和走势图选项" />
 </p>
 
 ## 功能
