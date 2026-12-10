@@ -343,7 +343,7 @@ private final class LiveHeroNSView: NSView, LiveRefreshable {
                 captionTextLayer.fontSize = 11
                 captionTextLayer.foregroundColor = colors.secondary.cgColor
                 captionTextLayer.string = caption
-                captionTextLayer.frame = CGRect(x: 6, y: 1, width: tw + 2, height: th)
+                captionTextLayer.frame = CGRect(x: 6, y: capFont.pillTextY(height: pillH, scale: displayScale), width: tw + 2, height: th)
             } else {
                 // Only update X if change text width shifted.
                 var f = captionBgLayer.frame

@@ -367,7 +367,7 @@ private final class LiveSessionBadgeNSView: NSView, LiveRefreshable {
             textLayer.fontSize = fontSize
             textLayer.foregroundColor = colors.secondary.cgColor
             textLayer.string = text
-            textLayer.frame = CGRect(x: 5, y: 1, width: tw + 1, height: th)
+            textLayer.frame = CGRect(x: 5, y: font.pillTextY(height: pillH, scale: displayScale), width: tw + 1, height: th)
             nextSize = CGSize(width: leadingGap + pillW, height: pillH)
         } else {
             bgLayer.isHidden = true

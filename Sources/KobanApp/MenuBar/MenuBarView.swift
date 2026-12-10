@@ -107,16 +107,19 @@ private struct TickerView: View {
             } else {
                 HStack(spacing: 4) {
                     if preferences.showsLogo { AssetLogo(asset: asset, size: 14) }
-                    if preferences.showsLabel {
-                        Text(asset.label)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    price(quote, display: display, size: 12, weight: .medium)
-                    if preferences.showsChange, let quote, let display {
-                        change(quote, display: display)
-                            .font(.price(11))
-                            .foregroundStyle(changeColor)
+                    // Label, price and change differ in size: they share a baseline, not a centre.
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if preferences.showsLabel {
+                            Text(asset.label)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        price(quote, display: display, size: 12, weight: .medium)
+                        if preferences.showsChange, let quote, let display {
+                            change(quote, display: display)
+                                .font(.price(11))
+                                .foregroundStyle(changeColor)
+                        }
                     }
                 }
             }

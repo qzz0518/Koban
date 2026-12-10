@@ -549,10 +549,17 @@ private final class StatusItemContentView: NSView, LiveRefreshable {
             return l
         }
 
+        /// The baseline (y grows down: the view is flipped) of a line of this font centred on `centerY`.
+        func baseline(centerY: CGFloat, size: CGFloat, weight: NSFont.Weight, rounded: Bool) -> CGFloat {
+            let m = atlas.metrics(size: size, weight: weight, rounded: rounded, monospacedDigits: true)
+            return (centerY - m.lineHeight / 2).rounded() + m.lineHeight - m.baselineOffset
+        }
+
+        // Runs of different sizes share a baseline; centring each on its own line box put them 1 pt apart.
         func placeText(
             _ text: String,
             x: CGFloat,
-            centerY: CGFloat,
+            baseline: CGFloat,
             size: CGFloat,
             weight: NSFont.Weight,
             rounded: Bool,
@@ -560,7 +567,7 @@ private final class StatusItemContentView: NSView, LiveRefreshable {
             color: ResolvedColor
         ) -> CGFloat {
             let m = atlas.metrics(size: size, weight: weight, rounded: rounded, monospacedDigits: mono)
-            let y = (centerY - m.lineHeight / 2).rounded()
+            let y = baseline - m.lineHeight + m.baselineOffset
             var cursor = x
             for ch in text {
                 if let entry = atlas.glyph(for: ch, size: size, weight: weight, rounded: rounded, monospacedDigits: mono, color: color, scale: scale) {
@@ -611,24 +618,27 @@ private final class StatusItemContentView: NSView, LiveRefreshable {
                     x += 18
                 }
                 if s.twoLine {
-                    let priceW = placeText(t.priceText, x: x, centerY: midY - 4.0, size: 9.5, weight: .semibold, rounded: true, mono: true, color: t.priceSecondary ? secondary : primary)
+                    let top = baseline(centerY: midY - 4.0, size: 9.5, weight: .semibold, rounded: true)
+                    let bottom = baseline(centerY: midY + 5.5, size: 7.5, weight: .semibold, rounded: false)
+                    let priceW = placeText(t.priceText, x: x, baseline: top, size: 9.5, weight: .semibold, rounded: true, mono: true, color: t.priceSecondary ? secondary : primary)
                     var bx = x
                     if let label = t.labelText {
-                        bx += placeText(label, x: bx, centerY: midY + 5.5, size: 7.5, weight: .semibold, rounded: false, mono: false, color: secondary)
+                        bx += placeText(label, x: bx, baseline: bottom, size: 7.5, weight: .semibold, rounded: false, mono: false, color: secondary)
                     }
                     if let change = t.changeText {
                         if bx > x { bx += 3 }
-                        bx += placeText(change, x: bx, centerY: midY + 5.5, size: 7.5, weight: .semibold, rounded: false, mono: true, color: color(for: t.changeTone, isDark: s.isDark))
+                        bx += placeText(change, x: bx, baseline: bottom, size: 7.5, weight: .semibold, rounded: false, mono: true, color: color(for: t.changeTone, isDark: s.isDark))
                     }
                     x += max(priceW, bx - x)
                 } else {
+                    let line = baseline(centerY: midY, size: 12, weight: .medium, rounded: true)
                     if let label = t.labelText {
-                        x += placeText(label, x: x, centerY: midY, size: 11, weight: .medium, rounded: false, mono: false, color: secondary) + 4
+                        x += placeText(label, x: x, baseline: line, size: 11, weight: .medium, rounded: false, mono: false, color: secondary) + 4
                     }
-                    x += placeText(t.priceText, x: x, centerY: midY, size: 12, weight: .medium, rounded: true, mono: true, color: t.priceSecondary ? secondary : primary)
+                    x += placeText(t.priceText, x: x, baseline: line, size: 12, weight: .medium, rounded: true, mono: true, color: t.priceSecondary ? secondary : primary)
                     if let change = t.changeText {
                         x += 4
-                        x += placeText(change, x: x, centerY: midY, size: 11, weight: .medium, rounded: true, mono: true, color: color(for: t.changeTone, isDark: s.isDark))
+                        x += placeText(change, x: x, baseline: line, size: 11, weight: .medium, rounded: true, mono: true, color: color(for: t.changeTone, isDark: s.isDark))
                     }
                 }
             }

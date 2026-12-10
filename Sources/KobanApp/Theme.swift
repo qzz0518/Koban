@@ -323,6 +323,14 @@ enum FontCache {
     }
 }
 
+extension NSFont {
+    /// Where a `CATextLayer` sits in a pill `height` tall, in a flipped view, so its capitals are centred.
+    /// Centring its line box left them about half a point low: the box reserves room for accents above.
+    func pillTextY(height: CGFloat, scale: CGFloat) -> CGFloat {
+        (((height + capHeight) / 2 - ascender) * scale).rounded(.down) / scale
+    }
+}
+
 /// Cached single-character CoreText bitmaps: renders each `(character, font, rgba, scale)`
 /// once into a tiny CPU CGContext (~20x30 px) and reuses the `CGImage` forever.
 /// Takes a pre-resolved `ResolvedColor` so cache hits perform ZERO ColorSync conversions!
