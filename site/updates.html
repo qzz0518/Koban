@@ -151,14 +151,26 @@ html[data-lang="en"] [lang="zh-Hans"].i18n { display: none; }
 <main>
 <h1 class="i18n title" lang="zh-Hans">版本历史</h1><h1 class="i18n title" lang="en">Version History</h1>
 <p class="i18n intro" lang="zh-Hans">Koban 每个版本的变化。</p><p class="i18n intro" lang="en">What changed in each version of Koban.</p>
+<article class="release" id="v0.1.5">
+<div class="i18n" lang="en">
+<div class="heading"><h2 class="version"><a href="#v0.1.5">Version 0.1.5</a></h2><span class="current">Current Version</span></div>
+<p class="meta">Build 6 · <time datetime="2026-12-10">December 10, 2026</time></p>
+<section class="fixed"><h3><span class="tag">Fixes</span></h3><ul><li>Fixed the menu bar's change and symbol sitting 1 pt above the price: all three now share one baseline, in the menu bar and in its preview in Settings.</li><li>Fixed text sitting low in the panel's small pills, such as Pre-market, After hours and the chart range.</li></ul></section>
+</div>
+<div class="i18n" lang="zh-Hans">
+<div class="heading"><h2 class="version"><a href="#v0.1.5">Version 0.1.5</a></h2><span class="current">当前版本</span></div>
+<p class="meta">Build 6 · <time datetime="2026-12-10">2026年12月10日</time></p>
+<section class="fixed"><h3><span class="tag">修复</span></h3><ul><li>修复状态栏里涨跌幅和代码比价格高出 1pt、不在同一条基线上的问题，设置里的状态栏预览一并修正。</li><li>修复面板里「盘前」「盘后」、走势区间等小胶囊中文字偏下的问题。</li></ul></section>
+</div>
+</article>
 <article class="release" id="v0.1.4">
 <div class="i18n" lang="en">
-<div class="heading"><h2 class="version"><a href="#v0.1.4">Version 0.1.4</a></h2><span class="current">Current Version</span></div>
+<div class="heading"><h2 class="version"><a href="#v0.1.4">Version 0.1.4</a></h2></div>
 <p class="meta">Build 5 · <time datetime="2026-12-10">December 10, 2026</time></p>
 <section class="new"><h3><span class="tag">New</span></h3><ul><li>Added Settings → Data sources: TradingView, Tencent and Longbridge side by side, each with its own switch, in an order you drag. Each symbol takes the first source with a live price, and charts follow the same order.</li><li>Added Tencent quotes: no sign-in, covering US stocks (with pre-market and after-hours), Hong Kong, China A-shares, Japanese stocks, major currencies and gold. It works on its own when TradingView is unreachable.</li><li>Added Longbridge OpenAPI: sign in with a Longbridge account for US, Hong Kong and A-share quotes. Koban reads quotes only, never your account or trades.</li><li>Added proxy settings: follow the system, or send quotes, charts, search and logos through an HTTP or SOCKS5 proxy.</li><li>Added 1-hour and 4-hour chart ranges; choose which ranges appear, and the default, in Settings → Panel.</li><li>Added &quot;Always load logos from the mirror&quot;: when TradingView's logo server is blocked, logos load straight through images.weserv.nl instead of waiting for the original to time out.</li></ul></section><section class="improved"><h3><span class="tag">Improvements</span></h3><ul><li>Search asks TradingView and Tencent at once and merges the results, shows Chinese names when Koban is in Chinese, and adds results such as US ADRs. Warrants, CBBCs and bonds are folded away, and results that span several kinds can be filtered by stock, fund, index and more.</li><li>Logos fall back to the mirror on their own when TradingView's logo server fails.</li><li>TradingView account sign-in and sign-out now sit on TradingView's row in Data sources; watchlist import stays in Watchlist.</li></ul></section><section class="fixed"><h3><span class="tag">Fixes</span></h3><ul><li>Fixed US overnight hours (8 PM to 4 AM ET) being read as the regular session, which hid overnight prices.</li><li>Fixed the menu bar item shrinking to the mascot alone after launch on Macs with several displays and no notch.</li></ul></section>
 </div>
 <div class="i18n" lang="zh-Hans">
-<div class="heading"><h2 class="version"><a href="#v0.1.4">Version 0.1.4</a></h2><span class="current">当前版本</span></div>
+<div class="heading"><h2 class="version"><a href="#v0.1.4">Version 0.1.4</a></h2></div>
 <p class="meta">Build 5 · <time datetime="2026-12-10">2026年12月10日</time></p>
 <section class="new"><h3><span class="tag">新功能</span></h3><ul><li>新增「设置 → 数据源」：TradingView、腾讯、长桥三个数据源并列，可分别开关、拖动排序。每个品种按顺序取第一个有实时价的数据源，走势图也按这个顺序。</li><li>接入腾讯行情：无需登录，覆盖美股（含盘前盘后）、港股、A 股、日股、主要外汇和金价；TradingView 连不上时可以单独使用。</li><li>接入长桥 OpenAPI：用长桥证券账号登录后，提供美股、港股、A 股的报价。Koban 只读取行情，不读取账户和交易。</li><li>新增代理设置：跟随系统，或使用 HTTP、SOCKS5 代理，行情、走势图、搜索和图标都经代理访问。</li><li>走势图新增 1 小时、4 小时区间，可在「设置 → 面板」选择显示哪些区间和默认区间。</li><li>新增「图标总是走备用源」：TradingView 图标服务器打不开时，图标直接经 images.weserv.nl 转发，不用先等原地址超时。</li></ul></section><section class="improved"><h3><span class="tag">改进</span></h3><ul><li>搜索同时查询 TradingView 和腾讯并合并去重，中文界面下优先显示中文名称，并补充美股 ADR 等结果；权证、牛熊证、债券默认折叠，结果跨多个类别时可按股票、基金、指数等筛选。</li><li>TradingView 图标加载失败时自动改用备用源。</li><li>TradingView 账号的登录和退出移到「数据源」里 TradingView 那一行，导入自选表仍在「自选」页。</li></ul></section><section class="fixed"><h3><span class="tag">修复</span></h3><ul><li>修复美股夜盘时段（美东 20:00 至次日 04:00）被当作常规时段、不显示夜盘价格的问题。</li><li>修复接了多台显示器、没有刘海的 Mac 上，状态栏启动后被误判为空间不足、只剩猫猫图标的问题。</li></ul></section>
 </div>
