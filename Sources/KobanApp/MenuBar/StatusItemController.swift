@@ -40,6 +40,18 @@ final class StatusItemController: NSObject {
         button.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
 
         panel.onClose = { [weak self] in self?.item.button?.highlight(false) }
+        // The menu bar's host process sees a press on the item first, so the panel's watch for clicks
+        // elsewhere has already closed it when the press reaches the item (some 15 ms later) and the
+        // mouse-up toggles. The toggle reads whether the panel was up when the press began instead.
+        // The button acts only on a press that began on it, so the last press seen here is that one.
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            nonisolated(unsafe) let event = event
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.panelOpenAtPress = self.panel.isOpen || event.timestamp - self.panel.closedByPressAt < 0.25
+            }
+            return event
+        }
 
         // Retry the chosen layout whenever what decides the item's width, or the room for it, changes.
         observeChanges({ [weak self, model] () -> (Preferences.MenuBarLayout, [String])? in
@@ -136,13 +148,17 @@ final class StatusItemController: NSObject {
 
     // MARK: Clicks
 
+    private var panelOpenAtPress = false
+
     @objc private func clicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             showMenu()
         } else {
             clickedFrame = event?.window.flatMap { $0.frame.height > 0 && $0.screen != nil ? $0.frame : nil }
-            panel.isOpen ? panel.close() : openPanel(capture: false)
+            // An accessibility press has no mouse-down before it.
+            let wasOpen = event?.type == .leftMouseUp ? panelOpenAtPress : panel.isOpen
+            wasOpen ? panel.close() : openPanel(capture: false)
             clickedFrame = nil
         }
     }

@@ -47,6 +47,8 @@ final class PanelController {
     private let host = NSHostingView(rootView: AnyView(EmptyView()))
     var onClose: () -> Void = {}
     private(set) var isOpen = false
+    /// When a click outside last closed the panel, in event time (seconds since boot).
+    private(set) var closedByPressAt: TimeInterval = -.infinity
 
     init(model: AppModel, anchor: @escaping () -> NSRect?) {
         self.model = model
@@ -188,8 +190,13 @@ final class PanelController {
     private func installMonitors() {
         removeMonitors()
         // Screenshot runs ignore the user's clicks elsewhere, as they ignore losing key.
-        if !model.debug.isCapture, let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+        if !model.debug.isCapture, let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
+            let time = event.timestamp
+            MainActor.assumeIsolated {
+                guard let self, self.isOpen else { return }
+                self.closedByPressAt = time
+                self.close()
+            }
         }) { monitors.append(monitor) }
         // Local monitors run on the main thread; the event never leaves it.
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown], handler: { [weak self] event in
